@@ -175,6 +175,71 @@ def unit(e) -> np.ndarray:
     return 20.0 * e / np.maximum(np.linalg.norm(e, axis=-1, keepdims=True), 1e-9)
 
 
+# ---- without SHeaP's network: our own reading of the strands --------------------------------------------------------
+GABOR_WAVES = (4, 6, 9, 13)       # strand widths looked for (fine canvas px) ...
+GABOR_TURNS = 8                   # ... in this many directions
+STRAND_MIN_PX = 150
+
+
+def _gabors() -> list:
+    import cv2
+    out = []
+    for lam in GABOR_WAVES:
+        for t in range(GABOR_TURNS):
+            k = cv2.getGaborKernel((int(lam * 3) | 1,) * 2, lam * .45, np.pi * t / GABOR_TURNS, lam, .6, 0, cv2.CV_32F)
+            out.append(k - k.mean())
+    return out
+
+
+def strands(rgb, points, reading, crown_u) -> np.ndarray:
+    """(108,) how the hair beside the face is made of strands: the answers of Gabor filters (GABOR_WAVES x GABOR_TURNS) on
+    the evened-out lightness over the hair and clearly dark pixels there: their mean, 90th percentile and share above 0,
+    how much one direction leads per width, and which directions lead. Zeros with too few pixels."""
+    import cv2
+    cv = reading.canvas
+    fine = cv2.warpAffine(np.ascontiguousarray(rgb, np.uint8), hd.canvas_affine(points) * FINE,
+                          (hd.CANVAS_W * FINE, hd.CANVAS_H * FINE), flags=cv2.INTER_AREA,
+                          borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 0, 255))
+    lab = skin._lab(fine.astype(np.float32) / 255.0).astype(np.float32)
+    small = cv2.resize(lab, (hd.CANVAS_W, hd.CANVAS_H), interpolation=cv2.INTER_AREA)
+    everywhere = np.ones((hd.CANVAS_H, hd.CANVAS_W), bool)
+    skin_l, back_l = float(skin._lab(cv.skin)[0]), float(hd.background_lab(small, everywhere)[0])
+    hair = reading.proba[..., hd.PIXEL_CLASSES.index('hair')] >= HAIR_P
+    mask = region(cv.q, everywhere, crown_u) & (hair | (small[..., 0] <= min(skin_l, back_l) - DARK))
+    on = cv2.resize(mask.astype(np.uint8), (fine.shape[1], fine.shape[0]), interpolation=cv2.INTER_NEAREST) > 0
+    n, turns = len(GABOR_WAVES) * GABOR_TURNS, GABOR_TURNS
+    if on.sum() < STRAND_MIN_PX:
+        return np.zeros(3 * n + len(GABOR_WAVES) + turns)
+    light = lab[..., 0]
+    local = light - cv2.GaussianBlur(light, (0, 0), 8)
+    local = local / (np.sqrt(cv2.GaussianBlur(local * local, (0, 0), 8)) + 2)
+    r = np.stack([cv2.filter2D(local, cv2.CV_32F, k)[on] for k in _gabors()])
+    a = np.abs(r)
+    by = a.reshape(len(GABOR_WAVES), turns, -1)
+    lead = (by.max(1) / (by.mean(1) + 1e-3)).mean(1)
+    turn = np.bincount(by.max(0).argmax(0), minlength=turns) / on.sum()
+    return np.r_[np.log1p(a.mean(1)), np.log1p(np.percentile(a, 90, 1)), (r > 0).mean(1), lead, turn]
+
+
+@dataclass
+class Strands:
+    """Step 2 without the network: a kernel machine over features + strands(), learned on the same labels (4,165
+    pictures). Of players it never saw it finds 8 of 9 locs with 3 of 532 false calls (test) and 3 of 12 with 2 of 591
+    (validation); the network finds 9 and 10 with 2 and 0."""
+    mu: np.ndarray
+    sd: np.ndarray
+    sv: np.ndarray
+    dual: np.ndarray
+    b: float
+    gamma: float
+    min: float
+    gate: float                   # step 1's own P from which it is asked
+
+    def score(self, x) -> float:
+        q = (np.asarray(x, float) - self.mu) / self.sd
+        return float(np.exp(-self.gamma * ((self.sv - q) ** 2).sum(1)) @ self.dual + self.b)
+
+
 @dataclass
 class Linear:
     """P = logistic(((x - mu) / sd) . w + b)."""
@@ -194,6 +259,7 @@ class LocsModel:
     second: Linear                # over unit(embed)
     gate_p: float
     min_p: float
+    strands: Strands = None        # used when the network is not there
 
     def to_arrays(self) -> dict:
         out = {'features_hash': np.array(feature_fingerprint()), 'gate_p': np.float64(self.gate_p),
@@ -201,6 +267,8 @@ class LocsModel:
         for name in ('first', 'second'):
             for k in ('mu', 'sd', 'w', 'b'):
                 out[f'{name}_{k}'] = np.asarray(getattr(getattr(self, name), k), float)
+        if self.strands is not None:
+            out.update({f'strand_{k}': np.asarray(v) for k, v in vars(self.strands).items()})
         return out
 
     @classmethod
@@ -208,7 +276,9 @@ class LocsModel:
         if str(z['features_hash']) != feature_fingerprint():
             raise FileNotFoundError(f'{MODEL} was made for other features: run tools\\train_locs.py train again')
         one, two = (Linear(z[f'{n}_mu'], z[f'{n}_sd'], z[f'{n}_w'], float(z[f'{n}_b'])) for n in ('first', 'second'))
-        return cls(one, two, float(z['gate_p']), float(z['min_p']))
+        own = Strands(**{k: z[f'strand_{k}'] if z[f'strand_{k}'].ndim else float(z[f'strand_{k}'])
+                         for k in Strands.__dataclass_fields__}) if 'strand_sv' in z else None
+        return cls(one, two, float(z['gate_p']), float(z['min_p']), own)
 
 
 def feature_fingerprint() -> str:
@@ -248,18 +318,36 @@ class LocsReading:
     missing: str = ''             # step 2 could not run: what is missing (then locs is False)
 
 
+def network_missing() -> str:
+    """'' when SHeaP's network can run, else what is missing (PyTorch is looked for, not loaded)."""
+    from importlib.util import find_spec
+    from . import sheap
+    if not Path(sheap.MODEL).is_file():
+        return f'{Path(sheap.MODEL).name} is not there'
+    return '' if find_spec('torch') else 'PyTorch is not installed'
+
+
 def read(rgb, points, reading, crown_u, model: LocsModel = None) -> LocsReading:
     """Whether locs, braids or twists hang beside the face of a photo with its hairdetect reading (read_hair).
-    SHeaP's network is optional (PyTorch and a 348 MB model, both opt-in): without it nobody gets locs, and `missing`
-    says why."""
+    SHeaP's network is optional (PyTorch and a 348 MB model, both opt-in): without it our own reading of the strands
+    decides (Strands; p is then 0.5 at its cut); with neither nobody gets locs, and `missing` says
+    why."""
     model = load_model() if model is None else model
-    if model.first.p(features_of(rgb, points, reading, crown_u)) < model.gate_p:
+    x = features_of(rgb, points, reading, crown_u)
+    first = model.first.p(x)
+    if first < min(model.gate_p, model.strands.gate if model.strands else model.gate_p):
         return LocsReading(False, 0.0)
     cv = reading.canvas
     mask = side_mask(rgb, cv, reading.proba[..., hd.PIXEL_CLASSES.index('hair')], skin._lab(cv.skin), crown_u)
-    try:
-        e = embed(rgb, points, mask, (BLOCK,))[0]
-    except (ImportError, FileNotFoundError) as err:
-        return LocsReading(False, 0.0, missing=str(err).splitlines()[0])
+    missing = network_missing()
+    if missing:
+        if model.strands is None:
+            return LocsReading(False, 0.0, missing=missing)
+        over = model.strands.score(np.r_[x, strands(rgb, points, reading, crown_u)]) - model.strands.min
+        p = float(np.clip(1 + over, 0, 2)) / 2
+        return LocsReading(True, p, hang(mask, cv.q, crown_u)) if over >= 0 else LocsReading(False, p)
+    if first < model.gate_p:
+        return LocsReading(False, 0.0)
+    e = embed(rgb, points, mask, (BLOCK,))[0]
     p = float(model.second.p(unit(e)))
     return LocsReading(True, p, hang(mask, cv.q, crown_u)) if p >= model.min_p else LocsReading(False, p)

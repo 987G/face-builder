@@ -25,7 +25,7 @@ def make(data: bytes, name: str, romfs, faces, say=lambda note: None) -> str:
         d = Path(d)
         picture = d / 'photo'
         picture.write_bytes(data)
-        say('Building the head and reading hair, skin and eyes. This takes about half a minute.')
+        say('Building the head and reading hair, skin and eyes. This takes about 20 seconds.')
         got = match.match(picture, Path(romfs), d / 'match')
         meta = json.loads((got.values_path.parent / 'meta.json').read_text(encoding='utf-8'))
         patch = parse_values_text(got.values_path.read_text(encoding='ascii'))
@@ -57,6 +57,8 @@ def tips(meta: dict) -> list:
         out.append('The face is turned to one side. A photo looking straight at the camera gives a closer head.')
     if (meta.get('hair') or {}).get('capped') or (meta.get('look') or {}).get('cap'):
         out.append('A cap hides most of the hair, so the hairstyle is a guess.')
+    if any('locs, braids or twists beside the face' in n for n in meta.get('notes', ())):
+        out.append('This looks like locs or braids, so the hairstyle is one of the game\'s dreads.')
     if any('not checked' in n for n in meta.get('notes', ())):
         out.append('This might be locs or braids. The tool can\'t tell, so pick the hairstyle yourself.')
     return out

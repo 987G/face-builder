@@ -1,9 +1,16 @@
 """python -E -s -m facetool [--home DIR] [--no-browser] [--port N]: start the tool and open its window (a browser tab)."""
 import argparse
+import os
 import sys
 import threading
 import webbrowser
 from pathlib import Path
+
+# Read by the math libraries when they load, so set before anything imports them. A face is thousands of tiny
+# calculations: spread over every core they mostly wait for each other (102 s and 896 s of processor time for a photo on
+# a busy 16-thread PC, against 17 s and 18 s with this).
+for _name in ('FACESCAN_THREADS', 'OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS'):
+    os.environ.setdefault(_name, '4')
 
 HOME = Path(__file__).resolve().parents[1] / 'my-faces'
 

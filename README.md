@@ -12,7 +12,7 @@ Drop in a photo. The tool sets the game's own face sliders, hair, beard, skin an
 
 1. Unzip the whole folder and double-click **Face Builder.cmd**. It opens a page in your browser. Windows may warn you because the tool isn't signed: choose *More info*, then *Run anyway*.
 2. The first time, pick the folder your game is installed in (for example the Fastball folder) and press **Start**. This takes less than a minute.
-3. Drop in a photo: one man, looking straight at the camera, in even light. A face takes about half a minute.
+3. Drop in a photo: one man, looking straight at the camera, in even light. A face takes about 20 seconds.
 4. Close the game, pick your career and press **Write to this career**. The face is there the next time you load it.
 
 Changed your mind? **Put the old face back** returns the face you had before and keeps every game you played since. Every change also leaves a full copy of the save in `my-faces\backups`.
@@ -25,7 +25,7 @@ You can also type the settings in by hand from the list. That comes close but no
 - **No game files are included.** It reads what it needs from your own copy of the game (version 1.0.20) and changes nothing there except the career you pick.
 - The gray head in the tool only shows the shape. Hair, beard, skin and eyes appear in the game.
 - It has only learned men's faces.
-- A cap hides the hair, so then the hairstyle is a guess. It can't tell locs or braids yet.
+- A cap hides the hair, so then the hairstyle is a guess. It recognizes locs and braids beside the face for some people and misses others.
 - Pale brows, long fringes and eyelid shapes are the weak spots.
 - Use your own photo, or one of an adult who is fine with it.
 
