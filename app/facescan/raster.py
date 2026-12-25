@@ -1,9 +1,10 @@
-"""Triangle rasteriser in numpy (one triangle at a time, its bounding box at once): which triangle covers each pixel
+"""Triangle rasteriser in numpy (many triangles at a time, all pixels of their bounding boxes at once): which triangle covers each pixel
 centre and with which barycentric weights, optionally keeping the nearest (largest depth) triangle per pixel.
 Used for the texture layout (styles.texel_map), the camera's view of the head (what the photo can see) and the preview."""
 import numpy as np
 
 EPS = 1e-7
+CHUNK = 400_000                   # pixels looked at together
 
 
 def raster(xy, tris, w, h, depth=None):
@@ -25,21 +26,34 @@ def raster(xy, tris, w, h, depth=None):
     det = ((tri[:, 1, 0] - tri[:, 0, 0]) * (tri[:, 2, 1] - tri[:, 0, 1])
            - (tri[:, 1, 1] - tri[:, 0, 1]) * (tri[:, 2, 0] - tri[:, 0, 0]))
     ok &= np.abs(det) > 1e-12
-    for t in np.flatnonzero(ok):
-        (ax, ay), (bx, by), (cx, cy) = tri[t]
-        X, Y = np.meshgrid(np.arange(lo[t, 0], hi[t, 0] + 1) + 0.5, np.arange(lo[t, 1], hi[t, 1] + 1) + 0.5)
+    ts = np.flatnonzero(ok)
+    if not len(ts):
+        return tid, bary, zbuf
+    wide = hi[ts, 0] - lo[ts, 0] + 1
+    count = wide * (hi[ts, 1] - lo[ts, 1] + 1)
+    group = (np.cumsum(count) - count) // CHUNK
+    flat_tid, flat_bary = tid.ravel(), bary.reshape(-1, 3)
+    flat_z = zbuf.ravel() if zbuf is not None else None
+    for s, e in zip(np.flatnonzero(np.diff(group, prepend=-1)), np.append(np.flatnonzero(np.diff(group)) + 1, len(ts))):
+        n = count[s:e]
+        k = np.repeat(np.arange(s, e), n)
+        at = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
+        t = ts[k]
+        x, y = lo[t, 0] + at % wide[k], lo[t, 1] + at // wide[k]
+        X, Y = x + 0.5, y + 0.5
+        ax, ay, bx, by, cx, cy = tri[t].reshape(-1, 6).T
         l1 = ((X - ax) * (cy - ay) - (Y - ay) * (cx - ax)) / det[t]
         l2 = ((bx - ax) * (Y - ay) - (by - ay) * (X - ax)) / det[t]
         l0 = 1.0 - l1 - l2
-        m = (l0 >= -EPS) & (l1 >= -EPS) & (l2 >= -EPS)
-        if not m.any():
-            continue
-        sl = (slice(lo[t, 1], hi[t, 1] + 1), slice(lo[t, 0], hi[t, 0] + 1))
+        m = np.flatnonzero((l0 >= -EPS) & (l1 >= -EPS) & (l2 >= -EPS))
+        t, l0, l1, l2, pix = t[m], l0[m], l1[m], l2[m], y[m] * w + x[m]
         if zbuf is not None:
-            za, zb, zc = depth[tris[t]]
+            za, zb, zc = np.asarray(depth)[tris[t]].T
             z = l0 * za + l1 * zb + l2 * zc
-            m &= z > zbuf[sl]
-            zbuf[sl][m] = z[m]
-        tid[sl][m] = t
-        bary[sl][m] = np.stack([l0[m], l1[m], l2[m]], 1)
+            m = np.flatnonzero(z > flat_z[pix])[::-1]
+            m = m[np.argsort(z[m], kind='stable')]            # the nearest last, the first triangle last among equals
+            t, l0, l1, l2, pix = t[m], l0[m], l1[m], l2[m], pix[m]
+            flat_z[pix] = z[m]
+        flat_tid[pix] = t                                     # the last one written stays
+        flat_bary[pix] = np.stack([l0, l1, l2], 1)
     return tid, bary, zbuf

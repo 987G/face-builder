@@ -4,7 +4,7 @@ Turns a photo into a face for your Road to the Show player in MLB The Show 26 on
 
 Drop in a photo. The tool sets the game's own face sliders, hair, beard, skin and eyes to match it, and can write the face into your career for you. It uses the same options as the in-game editor, so you can keep changing the face there afterwards.
 
-**[Download the latest version](../../releases/latest)** (Windows, about 210 MB, nothing to install)
+**[Download the latest version](../../releases/latest)** (Windows, about 250 MB, nothing to install)
 
 > This is a first beta. Faces come out recognizable for some people and only similar for others.
 
@@ -23,7 +23,7 @@ You can also type the settings in by hand from the list. That comes close but no
 
 - **Your photos stay on your PC.** The tool never goes online.
 - **No game files are included.** It reads what it needs from your own copy of the game (version 1.0.20) and changes nothing there except the career you pick.
-- The heads in the tool show shape, skin tone, eyes, brows, beard and hairline. Hair that stands up or hangs down only appears in the game.
+- The heads in the tool show shape, skin tone, eyes, brows, beard and hair, drawn from your game's own files. The lighting in the game is different.
 - It has only learned men's faces.
 - A cap hides the hair, so then the hairstyle is a guess. It recognizes locs and braids beside the face for some people and misses others.
 - Pale brows, long fringes and eyelid shapes are the weak spots.

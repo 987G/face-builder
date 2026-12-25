@@ -70,6 +70,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import strands
 from .errors import BadPicture
 
 VALUES, PREVIEW, META = 'values.txt', 'preview.png', 'meta.json'
@@ -102,7 +103,8 @@ MATCHER_SOURCES = tuple(_PKG / n for n in ('match.py', 'shapefit.py', 'skin.py',
                                            'raster.py', 'lookalike.py', 'sheap.py', 'lookdetect.py',
                                            'hairdetect.py', 'hairwords.py', 'gamehead.py', 'preview.py', 'lz4p.py',
                                            'tx12.py', 'ageskin.py', 'aging.py', 'eyecolour.py', 'headshape.py', 'locs.py',
-                                           'hanging.py', 'looknet.py', 'heic.py'))
+                                           'hanging.py', 'looknet.py', 'heic.py', 'strands.py',
+                                           'stylemasks.py'))
 MATCHER_DATA = tuple(_PKG / 'data' / n for n in ('face_reference.npz', 'editor_tables.json', 'skin_options.json',
                                                  'style_masks.npz', 'catalogue_styles.npz', 'catalogue_colours.npz',
                                                  'lookdetect.npz', 'hair_model.npz', 'hair_words.npz',
@@ -264,7 +266,7 @@ def _model_parts(romfs: Path):
 
 def _preview(rgb, pos_ft, head, look=None):
     """The photo beside the head, front and side; look: render_look's (appearance, style tables, catalogue colours,
-    face-to-head table), else plain grey."""
+    face-to-head table, strands), else plain grey."""
     from PIL import Image
     from .preview import render_look, render_shape
     photo = Image.fromarray(rgb)
@@ -589,7 +591,7 @@ def match(picture, romfs: Path, out_root: Path, body: str = 'male', again: bool 
     try:
         (tmp / VALUES).write_bytes(text.encode('ascii'))
         _preview(rgb, head_for(model, app, body == 'female'), head,
-                 (app, style_tables, colour_catalogue, corr)).save(tmp / PREVIEW)
+                 (app, style_tables, colour_catalogue, corr, strands.grown(romfs, app))).save(tmp / PREVIEW)
         meta = {'key': key, 'picture': picture.name, 'body': body, 'matcher': fingerprint,
                 'allow_preset': allow_preset, 'shape': shape, 'exclude_self': exclude_self, 'identity': identity,
                 'head_shape': fit.head_shape,
