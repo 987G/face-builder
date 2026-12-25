@@ -1,5 +1,6 @@
 """The local web server behind the window: 127.0.0.1 only, a random port, and a secret in every request, so no other
 page or computer can use it. Nothing here goes online. One worker does the slow things, one at a time."""
+import hashlib
 import json
 import re
 import secrets
@@ -61,6 +62,10 @@ class Tool:
                 job['state'] = 'done'
             except (game.GameError, BadPicture) as e:
                 job.update(state='failed', note=str(e)[:1].upper() + str(e)[1:])
+            except ImportError as e:
+                self.log(traceback.format_exc())
+                job.update(state='failed', note="A part of the tool can't start on this PC. On Windows N or KN, install "
+                           f"Microsoft's free Media Feature Pack first. ({str(e).splitlines()[0]})")
             except Exception as e:                          # a bug or a missing file: say so, keep the window alive
                 self.log(traceback.format_exc())
                 job.update(state='failed', note=f'Something went wrong: {str(e).splitlines()[0] if str(e) else type(e).__name__}')
@@ -84,20 +89,56 @@ class Tool:
     def careers(self) -> dict:
         folder = self.folder()
         profile = self.config.get('profile') or (game.profile_of(folder) if folder else None)
-        return {'profile': str(profile) if profile else None, 'careers': game.careers(profile)}
+        found = [{**c, 'old_face': bool(self.old_face(c['id']))} for c in game.careers(profile)]
+        return {'profile': str(profile) if profile else None, 'careers': found}
 
-    def write(self, key, career) -> dict:
-        from facescan import savefile
-        values = self.file(key, 'values.txt')
+    def old_face(self, career) -> Path | None:
+        """The career as it was before the tool's faces: trying several in a row still leads back to the first one."""
+        name = (self.config.get('before') or {}).get(career, {}).get('backup')
+        path = self.home / 'backups' / name if name else None
+        return path if path and path.is_dir() else None
+
+    def _open_career(self, career) -> Path:
         known = {c['id']: c['path'] for c in self.careers()['careers']}
         if career not in known:
             raise game.GameError("That career isn't there any more. Reopen the list.")
         if game.running():
             raise game.GameError('Close the game first: it would save over the new face.')
+        return Path(known[career])
+
+    def _face(self, carr) -> str:
+        from facescan import savefile
+        return hashlib.sha256(savefile.load(carr).appearance().to_bytes()).hexdigest()
+
+    def _remember(self, career, entry):
+        self.config.set('before', {**(self.config.get('before') or {}), career: entry})
+
+    def write(self, key, career) -> dict:
+        from facescan import savefile
+        values = self.file(key, 'values.txt')
+        carr = self._open_career(career)
+        last = (self.config.get('before') or {}).get(career, {})
         try:
-            backup = savefile.apply_values(Path(known[career]), values, self.home / 'backups')
+            ours = self._face(carr) == last.get('wrote') and self.old_face(career)
+            backup = savefile.apply_values(carr, values, self.home / 'backups')
+            now = self._face(carr)
         except savefile.SaveError as e:
             raise game.GameError(f"The career wasn't changed: {e}") from None
+        self._remember(career, {'backup': last['backup'] if ours else backup.name, 'wrote': now})
+        return {'backup': str(backup)}
+
+    def undo(self, career) -> dict:
+        """The face from before the last write, on the career as it is now: games played since are kept."""
+        from facescan import savefile
+        old = self.old_face(career)
+        if not old:
+            raise game.GameError('There is no older face for this career.')
+        carr = self._open_career(career)
+        try:
+            backup = savefile.copy_face(old, carr, self.home / 'backups')
+        except savefile.SaveError as e:
+            raise game.GameError(f"The career wasn't changed: {e}") from None
+        self._remember(career, {})
         return {'backup': str(backup)}
 
     def file(self, key, name) -> Path:
@@ -186,6 +227,8 @@ def make_server(tool: Tool, choose_folder=None, port=0):
                     return self.send(tool.prepare())
                 if url.path == '/write':
                     return self.send(tool.write(args['key'], args['career']))
+                if url.path == '/undo':
+                    return self.send(tool.undo(args['career']))
                 self.send({'error': 'No such page.'}, code=404)
             self.handle_with(act)
 

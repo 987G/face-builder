@@ -48,7 +48,8 @@ def _get_landmarker():
         cap_opencv()
         from mediapipe.tasks.python import BaseOptions, vision
         opts = vision.FaceLandmarkerOptions(
-            base_options=BaseOptions(model_asset_path=str(MODEL)),
+            # as bytes: with a path MediaPipe ends the whole process when a folder has an accent in its name
+            base_options=BaseOptions(model_asset_buffer=MODEL.read_bytes()),
             running_mode=vision.RunningMode.IMAGE,
             num_faces=4,
             min_face_detection_confidence=0.5,

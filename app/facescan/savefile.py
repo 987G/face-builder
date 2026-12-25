@@ -29,6 +29,8 @@ SAVE, INFO = 'SAVE_000', 'SAVEINFO'
 ANIMS_TAG = b'D_PLYR_ANIMS\0'
 APP_TAG = b'D_PLAYER_APP\0'
 COUNT_AT, ROWS_AT = 16, 20            # after a table's tag: u32 row count, then the rows
+STANCE_TAG = b'D_STANCE_DATA\0'
+NAMES_AT = (0x46, 0x56)               # first and last name (16 bytes each) after a player's D_STANCE_DATA tag
 RUN_GAP = 5000                        # D_PLYR_ANIMS tags further apart than this start a new run
 
 
@@ -56,13 +58,32 @@ class CareerSave:
         self.data[self.row_at:self.row_at + RECORD_SIZE] = a.to_bytes()
 
 
+def _live_run(u: bytes) -> list:
+    """Offsets of the D_PLYR_ANIMS tags of the live player table (the longest run of them)."""
+    runs = [[]]
+    for m in re.finditer(re.escape(ANIMS_TAG), u):
+        if runs[-1] and m.start() - runs[-1][-1] > RUN_GAP:
+            runs.append([])
+        runs[-1].append(m.start())
+    return max(runs, key=len)
+
+
 def _live_run_length(u: bytes) -> int:
-    tags = [m.start() for m in re.finditer(re.escape(ANIMS_TAG), u)]
-    best = run = 0
-    for i, at in enumerate(tags):
-        run = run + 1 if i and at - tags[i - 1] <= RUN_GAP else 1
-        best = max(best, run)
-    return best
+    return len(_live_run(u))
+
+
+def player_name(cs: 'CareerSave') -> str:
+    """The Road to the Show player's name, '' when it cannot be read. A player's name follows the tag of the player before
+    him in the live table."""
+    run = _live_run(cs.data)
+    if len(run) < RTTS_INDEX:
+        return ''
+    at = cs.data.find(STANCE_TAG, run[RTTS_INDEX - 1], run[RTTS_INDEX - 1] + RUN_GAP)
+    if at < 0:
+        return ''
+    parts = (bytes(cs.data[at + k:at + k + 16]).split(b'\0')[0] for k in NAMES_AT)
+    name = ' '.join(p.decode('utf-8', 'replace') for p in parts if p)
+    return name if name.isprintable() else ''
 
 
 def _rtts_row(u: bytes) -> int:
@@ -153,6 +174,15 @@ def apply_values(carr: Path, values_file: Path, backup_root: Path) -> Path:
 NAMED = ('eye_color', 'is_face_scan', 'brow_style', 'sideburns', 'neck_size', 'skin_u', 'skin_v', 'brow_color_u',
          'brow_color_v', 'facial_hair_color_u', 'facial_hair_color_v', 'hair_color_u', 'hair_color_v',
          'hair_roughness', 'head_shape', 'hair_style')
+
+
+def copy_face(source: Path, carr: Path, backup_root: Path) -> Path:
+    """Put the face of the career folder `source` (a backup) on carr's player; everything else in carr stays as it is.
+    Returns the backup folder."""
+    face = load(source).appearance()
+    cs = load(carr)
+    cs.set_appearance(face)
+    return write(cs, backup_root)
 
 
 def show_lines(a: Appearance) -> list:

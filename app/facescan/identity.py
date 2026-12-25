@@ -120,7 +120,9 @@ def _get_recognizer(path: Path = None):
     if key not in _recognizer:
         import cv2
         cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)    # quiet OpenCV's backend notes
-        _recognizer[key] = cv2.FaceRecognizerSF.create(str(path), '')
+        # as bytes: OpenCV cannot open a path with letters outside the PC's code page (an accent in a user's name)
+        _recognizer[key] = cv2.FaceRecognizerSF.create('onnx', np.frombuffer(path.read_bytes(), np.uint8),
+                                                       np.zeros(0, np.uint8))
     return _recognizer[key]
 
 

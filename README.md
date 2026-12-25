@@ -11,11 +11,11 @@ Drop in a photo. The tool sets the game's own face sliders, hair, beard, skin an
 ## How to use it
 
 1. Unzip the whole folder and double-click **Face Builder.cmd**. It opens a page in your browser. Windows may warn you because the tool isn't signed: choose *More info*, then *Run anyway*.
-2. The first time, pick the folder your game is installed in and press **Start**. This takes less than a minute.
+2. The first time, pick the folder your game is installed in (for example the Fastball folder) and press **Start**. This takes less than a minute.
 3. Drop in a photo: one man, looking straight at the camera, in even light. A face takes about half a minute.
 4. Close the game, pick your career and press **Write to this career**. The face is there the next time you load it.
 
-Your old save is copied to `my-faces\backups` before anything is written. To undo a face, copy that folder back.
+Changed your mind? **Put the old face back** returns the face you had before and keeps every game you played since. Every change also leaves a full copy of the save in `my-faces\backups`.
 
 You can also type the settings in by hand from the list. That comes close but not all the way: the editor has no row for a few sliders and no numbers for colors.
 

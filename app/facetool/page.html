@@ -49,7 +49,7 @@ select{font:inherit;background:var(--panel);color:var(--text);border:1px solid v
   <p class="dim">The gray head shows the shape only. Hair, beard, skin and eyes appear in the game.</p>
   <ul id="tips"></ul>
   <div class="row"><label for="career">Career</label><select id="career"></select>
-   <button class="go" id="write">Write to this career</button><button id="saves">Pick another save folder</button>
+   <button class="go" id="write">Write to this career</button><button id="undo" hidden>Put the old face back</button><button id="saves">Pick another save folder</button>
    <button id="copy">Copy the settings as text</button></div>
   <p id="wrote" role="status"></p>
   <p class="dim" id="hand"></p>
@@ -78,7 +78,7 @@ async function open_(k){try{const f=await ask(`/face/${k}/face.json`);key=k;$('f
  $('pages').replaceChildren(...f.pages.map(p=>{const s=document.createElement('section'),h=document.createElement('h2'),d=document.createElement('dl');h.textContent=p.page;
   for(const [n,v] of p.rows){const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=n;b.textContent=v;d.append(a,b)}s.append(h,d);return s}));
  list(await ask('/careers'))}catch(e){say(e.message,true)}}
-function list(c){$('career').replaceChildren(...c.careers.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent='Saved '+x.saved;return o}));
+function list(c){$('career').replaceChildren(...c.careers.map(x=>{const o=document.createElement('option');o.value=x.id;o.dataset.old=x.old_face?1:'';o.textContent=x.name+', saved '+x.saved;return o}));old();
  $('write').disabled=!c.careers.length;if(!c.careers.length){const o=document.createElement('option');o.textContent='No Road to the Show career found';$('career').append(o)}}
 $('pick').onclick=$('change').onclick=()=>run(()=>ask('/choose',{title:'Pick the MLB The Show 26 folder'}));
 $('prepare').onclick=()=>run(()=>ask('/prepare',{}));
@@ -87,9 +87,12 @@ const send=f=>f&&run(()=>ask('/photo?name='+encodeURIComponent(f.name),f,true));
 $('drop').onclick=()=>$('file').click();$('file').onchange=e=>{send(e.target.files[0]);e.target.value=''};
 addEventListener('dragover',e=>{e.preventDefault();$('drop').classList.add('over')});addEventListener('dragleave',()=>$('drop').classList.remove('over'));
 addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');if(!$('work').hidden)send(e.dataTransfer.files[0])});
-$('write').onclick=async()=>{const w=$('wrote');$('write').disabled=true;w.className='dim';w.textContent='Writing…';
- try{const r=await ask('/write',{key,career:$('career').value});w.textContent='Done. The face is there the next time you load this career. The old save is kept in '+r.backup}
- catch(e){w.className='bad';w.textContent=e.message}$('write').disabled=false};
+$('write').onclick=()=>career('/write',{key},'Done. The face is there the next time you load this career. A copy of the old save is in ');
+function old(){const o=$('career').selectedOptions[0];$('undo').hidden=!(o&&o.dataset.old)}
+$('career').onchange=old;
+async function career(path,body,done){const w=$('wrote');$('write').disabled=$('undo').disabled=true;w.className='dim';w.textContent='Writing…';const c=$('career').value;
+ try{const r=await ask(path,{...body,career:c});list(await ask('/careers'));$('career').value=c;old();w.textContent=done+r.backup}catch(e){w.className='bad';w.textContent=e.message}$('write').disabled=$('undo').disabled=false}
+$('undo').onclick=()=>career('/undo',{},'Done. The old face is back, and everything you played since is still there. A copy of the save is in ');
 $('copy').onclick=async()=>{const t=await(await fetch(src(key,'settings.txt'))).text();await navigator.clipboard.writeText(t);$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy the settings as text',1500)};
 tick();
 </script></body></html>
