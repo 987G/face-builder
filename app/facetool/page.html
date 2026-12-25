@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Face Builder</title>
+<style>
+:root{--bg:#16181c;--panel:#1f2227;--line:#33373e;--text:#e9e7e2;--dim:#a3a7ae;--go:#d8a12f;--bad:#e2725b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 "Segoe UI",system-ui,sans-serif}
+header{display:flex;gap:16px;align-items:center;padding:14px 24px;border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0;font-weight:600} header .where{margin-left:auto;color:var(--dim);font-size:14px}
+main{max-width:1180px;margin:0 auto;padding:24px}
+button{font:inherit;color:var(--text);background:#2b2f36;border:1px solid var(--line);border-radius:6px;padding:8px 14px;cursor:pointer}
+button:hover{background:#353a42} button.go{background:var(--go);border-color:var(--go);color:#1a1407;font-weight:600}
+button:disabled{opacity:.5;cursor:default} button:focus-visible,summary:focus-visible,select:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+.drop{display:block;width:100%;border:2px dashed var(--line);border-radius:8px;padding:44px 20px;text-align:center;background:var(--panel)}
+.drop.over{border-color:var(--go)} .dim{color:var(--dim)} .bad{color:var(--bad)}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:16px 0}
+.views{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:20px 0}
+figure{margin:0;background:var(--panel);border-radius:6px;overflow:hidden} figure img{display:block;width:100%;height:320px;object-fit:contain}
+figcaption{padding:6px 10px;color:var(--dim);font-size:14px}
+.pages{columns:3 300px;column-gap:28px} section{break-inside:avoid;margin:0 0 20px}
+h2{font-size:15px;margin:0 0 6px;padding-bottom:4px;border-bottom:1px solid var(--line)} h3{font-size:22px;margin:24px 0 0}
+dl{display:grid;grid-template-columns:1fr auto;margin:0;gap:2px 12px} dt{color:var(--dim)} dd{margin:0;font-variant-numeric:tabular-nums}
+select{font:inherit;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px}
+.recent{display:flex;flex-wrap:wrap;gap:8px} [hidden]{display:none!important}
+@media(max-width:700px){.views{grid-template-columns:1fr}figure img{height:auto}}
+</style></head><body>
+<header><h1>Face Builder</h1><span class="where" id="where"></span><button id="change" hidden>Change game folder</button></header>
+<main>
+ <div id="setup" hidden>
+  <h3>First, find your game</h3>
+  <p>Pick the folder MLB The Show 26 is installed in. The tool reads the heads and face sliders from it and changes nothing there.</p>
+  <button class="go" id="pick">Pick the game folder</button>
+ </div>
+ <div id="prep" hidden>
+  <h3>Get your game's faces ready</h3>
+  <p>The tool reads the player heads in your game once. It takes less than a minute.</p>
+  <button class="go" id="prepare">Start</button>
+ </div>
+ <div id="work" hidden>
+  <button class="drop" id="drop"><strong>Drop a photo here</strong>, or click to pick one<br><span class="dim">One man, looking straight at the camera, in even light. The photo stays on this PC.</span></button>
+  <input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden>
+ </div>
+ <p id="status" role="status"></p>
+ <div id="face" hidden>
+  <h3 id="name"></h3>
+  <div class="views"><figure><img id="photo" alt="Your photo"><figcaption>Photo</figcaption></figure>
+   <figure><img id="front" alt="The head from the front"><figcaption>Head, front</figcaption></figure>
+   <figure><img id="side" alt="The head from the side"><figcaption>Head, side</figcaption></figure></div>
+  <p class="dim">The gray head shows the shape only. Hair, beard, skin and eyes appear in the game.</p>
+  <ul id="tips"></ul>
+  <div class="row"><label for="career">Career</label><select id="career"></select>
+   <button class="go" id="write">Write to this career</button><button id="saves">Pick another save folder</button>
+   <button id="copy">Copy the settings as text</button></div>
+  <p id="wrote" role="status"></p>
+  <p class="dim" id="hand"></p>
+  <div class="pages" id="pages"></div>
+ </div>
+ <div id="older" hidden><h2>Earlier faces</h2><div class="recent" id="recent"></div></div>
+</main>
+<script>
+const secret=new URLSearchParams(location.search).get('s'),$=i=>document.getElementById(i);let key=null,shown=null,last='';
+async function ask(path,body,raw){const o={headers:{'X-Secret':secret}};if(body!==undefined){o.method='POST';o.body=raw?body:JSON.stringify(body)}
+ let r;try{r=await fetch(path,o)}catch{throw Error('The tool has been closed. Start it again.')}
+ const d=await r.json();if(!r.ok)throw Error(d.error);return d}
+function say(t,bad){$('status').textContent=t;$('status').className=bad?'bad':'dim'}
+const src=(k,f)=>`/face/${k}/${f}?s=${encodeURIComponent(secret)}`;
+function draw(s){$('where').textContent=s.game||'';$('change').hidden=!s.game;$('setup').hidden=!!s.game;$('prep').hidden=!s.game||s.ready;$('work').hidden=!s.ready;
+ const j=s.job,busy=j&&j.state==='working';$('drop').disabled=$('prepare').disabled=!!busy;
+ if(busy)say(j.note.replace(/\.$/,'')+'…');else if(j&&j.state==='failed')say(j.note,true);else if(j&&JSON.stringify(j)!==last)say(j.what==='photo'?'':'Ready. Drop a photo in.');
+ if(j&&j.state==='done'&&j.key&&JSON.stringify(j)!==last)open_(j.key);last=JSON.stringify(j);
+ $('older').hidden=!s.faces.length;$('recent').replaceChildren(...s.faces.map(f=>{const b=document.createElement('button');b.textContent=f.name;b.onclick=()=>open_(f.key);return b}));
+ return busy}
+async function tick(){try{if(draw(await ask('/state')))setTimeout(tick,900)}catch(e){say(e.message,true)}}
+async function run(f){try{await f();tick()}catch(e){say(e.message,true)}}
+async function open_(k){try{const f=await ask(`/face/${k}/face.json`);key=k;$('face').hidden=false;$('name').textContent=f.name;$('wrote').textContent='';$('hand').textContent=f.by_hand||'';
+ for(const [i,n] of [['photo','photo.jpg'],['front','front.png'],['side','side.png']])$(i).src=src(k,n);
+ $('tips').replaceChildren(...f.tips.map(t=>{const l=document.createElement('li');l.textContent=t;return l}));
+ $('pages').replaceChildren(...f.pages.map(p=>{const s=document.createElement('section'),h=document.createElement('h2'),d=document.createElement('dl');h.textContent=p.page;
+  for(const [n,v] of p.rows){const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=n;b.textContent=v;d.append(a,b)}s.append(h,d);return s}));
+ list(await ask('/careers'))}catch(e){say(e.message,true)}}
+function list(c){$('career').replaceChildren(...c.careers.map(x=>{const o=document.createElement('option');o.value=x.id;o.textContent='Saved '+x.saved;return o}));
+ $('write').disabled=!c.careers.length;if(!c.careers.length){const o=document.createElement('option');o.textContent='No Road to the Show career found';$('career').append(o)}}
+$('pick').onclick=$('change').onclick=()=>run(()=>ask('/choose',{title:'Pick the MLB The Show 26 folder'}));
+$('prepare').onclick=()=>run(()=>ask('/prepare',{}));
+$('saves').onclick=async()=>{try{list(await ask('/choose',{what:'profile',title:"Pick the game's profile folder"}))}catch(e){$('wrote').textContent=e.message;$('wrote').className='bad'}};
+const send=f=>f&&run(()=>ask('/photo?name='+encodeURIComponent(f.name),f,true));
+$('drop').onclick=()=>$('file').click();$('file').onchange=e=>{send(e.target.files[0]);e.target.value=''};
+addEventListener('dragover',e=>{e.preventDefault();$('drop').classList.add('over')});addEventListener('dragleave',()=>$('drop').classList.remove('over'));
+addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');if(!$('work').hidden)send(e.dataTransfer.files[0])});
+$('write').onclick=async()=>{const w=$('wrote');$('write').disabled=true;w.className='dim';w.textContent='Writing…';
+ try{const r=await ask('/write',{key,career:$('career').value});w.textContent='Done. The face is there the next time you load this career. The old save is kept in '+r.backup}
+ catch(e){w.className='bad';w.textContent=e.message}$('write').disabled=false};
+$('copy').onclick=async()=>{const t=await(await fetch(src(key,'settings.txt'))).text();await navigator.clipboard.writeText(t);$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy the settings as text',1500)};
+tick();
+</script></body></html>
