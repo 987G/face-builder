@@ -8,6 +8,7 @@ Threads: MediaPipe's Python API has no thread setting (BaseOptions takes the mod
 FaceLandmarkerOptions no threads), so its own pool cannot be capped from here. With FACESCAN_THREADS set, creating the
 landmarker applies OpenCV's process-wide cap (identity.cap_opencv): face points come first in every match, before the
 other OpenCV users."""
+import io
 from pathlib import Path
 
 import numpy as np
@@ -30,10 +31,12 @@ class NoFace(BadPicture):
 
 
 def load_picture(path: Path) -> np.ndarray:
-    """(H, W, 3) uint8 RGB: EXIF orientation applied, longest side scaled down to at most MAX_SIDE."""
-    with Image.open(path) as im:
+    """(H, W, 3) uint8 RGB in sRGB: EXIF orientation applied, longest side scaled down to at most MAX_SIDE. path: a file
+    or an open one; an iPhone's HEIC is read by heic."""
+    with _open(path) as im:
+        profile = im.info.get('icc_profile')
         im = ImageOps.exif_transpose(im)
-        im = im.convert('RGB')
+        im = _to_srgb(im.convert('RGB'), profile)
         w, h = im.size
         s = MAX_SIDE / max(w, h)
         if s < 1:
@@ -41,11 +44,45 @@ def load_picture(path: Path) -> np.ndarray:
         return np.asarray(im, dtype=np.uint8).copy()
 
 
+def _open(path):
+    try:
+        return Image.open(path)
+    except Image.UnidentifiedImageError:
+        from . import heic
+        if hasattr(path, 'read'):
+            path.seek(0)
+        data = path.read() if hasattr(path, 'read') else Path(path).read_bytes()
+        if not heic.is_heic(data):
+            raise
+        rgb, profile = heic.read(data)
+        im = Image.fromarray(rgb)
+        im.info['icc_profile'] = profile
+        return im
+
+
+def _to_srgb(im, profile):
+    """A picture in a phone's wider Display P3 colours in sRGB: read as they are, skin and hair look duller."""
+    if not profile:
+        return im
+    try:
+        from PIL import ImageCms
+        source = ImageCms.ImageCmsProfile(io.BytesIO(profile))
+        if 'P3' not in ImageCms.getProfileDescription(source):
+            return im
+        return ImageCms.profileToProfile(im, source, ImageCms.createProfile('sRGB'), outputMode='RGB') or im
+    except (ImportError, OSError, ValueError, TypeError):
+        return im
+    except Exception as e:                               # ImageCms.PyCMSError: a profile it cannot use
+        if type(e).__name__ != 'PyCMSError':
+            raise
+        return im
+
+
 def unreadable(data: bytes) -> str:
     """What to tell the player about a file load_picture cannot open."""
     if data[4:8] == b'ftyp' and data[8:12] in HEIC_BRANDS:
-        return ("this is an iPhone photo (HEIC), which the tool can't open: save it as a JPG first, or take a screenshot "
-                'of it and use that')
+        return ("this iPhone photo (HEIC) is damaged or of a kind the tool can't open: save it as a JPG first, or take a "
+                'screenshot of it and use that')
     return 'not a picture the tool can read (use a PNG or JPG)'
 
 

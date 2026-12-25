@@ -25,7 +25,6 @@ You can also type the settings in by hand from the list. That comes close but no
 - **No game files are included.** It reads what it needs from your own copy of the game (version 1.0.20) and changes nothing there except the career you pick.
 - The heads in the tool show shape, skin tone, eyes, brows, beard and hairline. Hair that stands up or hangs down only appears in the game.
 - It has only learned men's faces.
-- iPhone photos (HEIC) don't open. Save them as JPG first, or use a screenshot.
 - A cap hides the hair, so then the hairstyle is a guess. It recognizes locs and braids beside the face for some people and misses others.
 - Pale brows, long fringes and eyelid shapes are the weak spots.
 - Use your own photo, or one of an adult who is fine with it.

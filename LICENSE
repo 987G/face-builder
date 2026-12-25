@@ -23,6 +23,8 @@ SOFTWARE.
 This license covers Face Builder's own code (the .py and .html files in
 app\facetool and app\facescan). The other parts keep their own licenses:
 - python\: Python and its packages; their licenses are beside them.
+- FFmpeg, inside python\Lib\site-packages\cv2 as OpenCV ships it, opens iPhone
+  photos: LGPL 2.1, see LICENSE-3RD-PARTY.txt beside it.
 - face_landmarker.task and face_recognition_sface_2021dec.onnx: Apache 2.0.
 - The .npz files in app\facescan\data are what the tool learned. Some of them
   learned partly from CelebA and CelebAMask-HQ, which are for non-commercial

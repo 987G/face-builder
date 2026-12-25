@@ -30,7 +30,7 @@ from typing import NamedTuple
 from .errors import EXIT_BAD, EXIT_GONE, BadPicture, missing_file_reason
 from .match import Matched, picture_key, read_matched
 
-PICTURE_SUFFIXES = ('.png', '.jpg', '.jpeg', '.webp')
+PICTURE_SUFFIXES = ('.png', '.jpg', '.jpeg', '.webp', '.heic', '.heif')
 IGNORED = ('desktop.ini', 'thumbs.db')    # Windows' own files: never a picture, never logged
 POLL = 2.0                  # seconds between looks at faces\ when nothing is matching
 MATCH_TIMEOUT = 600         # seconds before a match process is given up (killed)

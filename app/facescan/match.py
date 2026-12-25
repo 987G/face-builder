@@ -102,7 +102,7 @@ MATCHER_SOURCES = tuple(_PKG / n for n in ('match.py', 'shapefit.py', 'skin.py',
                                            'raster.py', 'lookalike.py', 'sheap.py', 'lookdetect.py',
                                            'hairdetect.py', 'hairwords.py', 'gamehead.py', 'preview.py', 'lz4p.py',
                                            'tx12.py', 'ageskin.py', 'aging.py', 'eyecolour.py', 'headshape.py', 'locs.py',
-                                           'hanging.py', 'looknet.py'))
+                                           'hanging.py', 'looknet.py', 'heic.py'))
 MATCHER_DATA = tuple(_PKG / 'data' / n for n in ('face_reference.npz', 'editor_tables.json', 'skin_options.json',
                                                  'style_masks.npz', 'catalogue_styles.npz', 'catalogue_colours.npz',
                                                  'lookdetect.npz', 'hair_model.npz', 'hair_words.npz',
