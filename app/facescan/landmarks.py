@@ -18,6 +18,11 @@ from .errors import BadPicture
 MODEL = Path(__file__).resolve().parent / 'data' / 'face_landmarker.task'
 MAX_SIDE = 2048
 N_POINTS = 478
+OTHER_SHARE = 0.6                # others: a face this wide beside the largest may be the one that was meant
+LEAN_DEG = 20.0                  # upright: a face leaning more may be a picture lying on its side
+HEIC_BRANDS = (b'heic', b'heix', b'heim', b'heis', b'hevc', b'hevx', b'mif1', b'msf1')
+WINDOWS = (0.6, 0.35)            # a picture without a face: windows of these shares of its shorter side
+MIN_WINDOW = 160                 # pixels: a smaller window holds no face big enough to match
 
 
 class NoFace(BadPicture):
@@ -34,6 +39,14 @@ def load_picture(path: Path) -> np.ndarray:
         if s < 1:
             im = im.resize((max(1, round(w * s)), max(1, round(h * s))), Image.LANCZOS)
         return np.asarray(im, dtype=np.uint8).copy()
+
+
+def unreadable(data: bytes) -> str:
+    """What to tell the player about a file load_picture cannot open."""
+    if data[4:8] == b'ftyp' and data[8:12] in HEIC_BRANDS:
+        return ("this is an iPhone photo (HEIC), which the tool can't open: save it as a JPG first, or take a screenshot "
+                'of it and use that')
+    return 'not a picture the tool can read (use a PNG or JPG)'
 
 
 _landmarker = None
@@ -81,9 +94,48 @@ def detect_with_scores(rgb: np.ndarray) -> tuple:
     return detect_all_with_scores(rgb)[0]
 
 
-def detect_all_with_scores(rgb: np.ndarray) -> list:
+def upright(rgb: np.ndarray) -> tuple:
+    """(picture, points, scores) of detect_with_scores with the picture turned by quarters so that its largest face
+    stands: a sideways photo without the EXIF turn (a screenshot, a converted file) is measured badly as it lies. A face
+    that leans more than LEAN_DEG, or none: the other quarter turns are tried and the straightest face is taken."""
+    best = None
+    for k in range(4):
+        turned = rgb if k == 0 else np.rot90(rgb, k).copy()
+        try:
+            points, scores = detect_with_scores(turned)
+        except NoFace:
+            continue
+        lean = abs(roll(points))
+        if best is None or lean < best[0]:
+            best = (lean, turned, points, scores)
+        if k == 0 and lean <= LEAN_DEG:
+            break
+    if best is None:
+        raise NoFace('no face found in the picture')
+    return best[1:]
+
+
+def others(rgb: np.ndarray, points) -> int:
+    """How many more faces the picture shows that are at least OTHER_SHARE as wide as this one, its largest."""
+    try:
+        found = detect_all_with_scores(rgb)
+    except NoFace:
+        return 0
+    width = float(np.ptp(np.asarray(points, float)[:, 0]))
+    return max(sum(float(np.ptp(p[:, 0])) >= OTHER_SHARE * width for p, _ in found) - 1, 0)
+
+
+def roll(points) -> float:
+    """Degrees a face leans in the picture (0: standing, 180: upside down), from its eyes to its mouth."""
+    p = np.asarray(points, float)[:, :2]
+    x, y = p[[61, 291, 13, 14]].mean(0) - p[[33, 133, 263, 362]].mean(0)
+    return float(np.degrees(np.arctan2(-x, y)))
+
+
+def detect_all_with_scores(rgb: np.ndarray, windows: bool = True) -> list:
     """[(points, scores)] of every face the landmarker finds (at most 4), largest first (biggest point bounding box,
-    the first of equal ones kept first). Raises NoFace when there is none."""
+    the first of equal ones kept first). None in the whole picture: it is searched again window by window (windows),
+    for a face that is small in a big picture. Raises NoFace when there is none."""
     import mediapipe as mp
     rgb = np.ascontiguousarray(rgb, dtype=np.uint8)
     if rgb.ndim != 3 or rgb.shape[2] != 3:
@@ -92,9 +144,44 @@ def detect_all_with_scores(rgb: np.ndarray) -> list:
     res = _get_landmarker().detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
     faces = [_points(lm, w, h) for lm in res.face_landmarks or []]
     if not faces:
+        if windows:
+            return _in_windows(rgb)
         raise NoFace('no face found in the picture')
     out = []
     for k, p in enumerate(faces):
         shapes = res.face_blendshapes[k] if res.face_blendshapes else []
         out.append((p, {c.category_name: float(min(max(c.score, 0.0), 1.0)) for c in shapes}))
-    return sorted(out, key=lambda f: -float(np.ptp(f[0][:, 0]) * np.ptp(f[0][:, 1])))
+    return _largest_first(out)
+
+
+def _largest_first(faces: list) -> list:
+    return sorted(faces, key=lambda f: -float(np.ptp(f[0][:, 0]) * np.ptp(f[0][:, 1])))
+
+
+def _in_windows(rgb: np.ndarray) -> list:
+    """detect_all_with_scores of half-overlapping square windows, the largest size with a face in it (MediaPipe shrinks
+    the picture before it looks, so a player standing in a stadium has no face in the whole of it)."""
+    h, w = rgb.shape[:2]
+    for size in WINDOWS:
+        side = round(min(h, w) * size)
+        if side < MIN_WINDOW:
+            break
+        found = []
+        for y in _starts(h, side):
+            for x in _starts(w, side):
+                try:
+                    faces = detect_all_with_scores(rgb[y:y + side, x:x + side], windows=False)
+                except NoFace:
+                    continue
+                for p, scores in faces:
+                    p[:, :2] += (x, y)
+                    found.append((p, scores))
+        if found:
+            return _largest_first(found)
+    raise NoFace('no face found in the picture')
+
+
+def _starts(length: int, side: int) -> list:
+    """Where windows of a side start along a length, each at most half a side after the one before."""
+    n = int(np.ceil(max(length - side, 0) / (side / 2))) + 1
+    return [int(v) for v in np.linspace(0, max(length - side, 0), n)]

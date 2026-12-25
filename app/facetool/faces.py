@@ -53,6 +53,9 @@ def make(data: bytes, name: str, romfs, faces, say=lambda note: None) -> str:
 def tips(meta: dict) -> list:
     """Plain sentences about what to check by eye."""
     out = []
+    if meta.get('other_faces'):
+        out.append('There is more than one person in this photo. The tool used the biggest face; for someone else, crop the '
+                   'photo to him.')
     if abs(meta.get('yaw_deg', 0)) > 10:
         out.append('The face is turned to one side. A photo looking straight at the camera gives a closer head.')
     if (meta.get('hair') or {}).get('capped') or (meta.get('look') or {}).get('cap'):

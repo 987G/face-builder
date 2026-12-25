@@ -346,8 +346,9 @@ def _hair(rgb, points, view, tables, cat, body, brow_uv, notes, hair_model=None,
         from . import hairwords
         from .lookcolour import brow_colour
         words = hairwords.read_words(rgb, points, reading, brow_colour(rgb, points), hair_words, hm.crown_u)
-        return _with_locs(_hair_of_words(reading, words, tables, cat, body, brow_uv, notes, '', hm), rgb, points,
-                          reading, hm, body, notes)
+        out = _hanging(_hair_of_words(reading, words, tables, cat, body, brow_uv, notes, '', hm), rgb, points, tables,
+                       body, notes)
+        return _with_locs(out, rgb, points, reading, hm, body, notes)
     if reading.capped:
         why = f'the hair model sees a hat over {reading.cap_share:.0%} of the band over the crown'
         if reading.hair_class in ('medium', 'long'):      # hair hanging out under the brim
@@ -387,6 +388,22 @@ def _hair_of_words(reading, words, tables, cat, body, brow_uv, notes, where, hai
              f'is read as hair; ' if vetoed else '')
     notes.append(f'hair: {where}{under}{words.note()}: {hair}, {how}' + (f"; next: {', '.join(rest)}" if rest else ''))
     return hair, brow_uv, bool(words.capped), reading, words
+
+
+def _hanging(out, rgb, points, tables, body, notes) -> tuple:
+    """_hair_of_words's answer `out`, its style replaced by hanging.choose's for a man whose own photo shows hair hanging
+    beside the face or a fringe; its note then says so. Everything else stays."""
+    from . import hanging
+    _, _, capped, reading, words = out
+    if body != 'male' or capped or hanging.face_share(points, rgb.shape) < hanging.FACE_SHARE:
+        return out
+    bangs = bool(reading.bangs if words.bangs is None else words.bangs)
+    got = hanging.choose(reading.geometry, bangs, words.texture_p, words.hair_class(bangs))
+    if got is None or got[0] not in {r['index'] for r in tables.hair}:
+        return out
+    i = max(k for k, n in enumerate(notes) if n.startswith('hair:'))
+    notes[i] = f'hair: {got[1]}: {got[0]} (without it: {notes[i][len("hair: "):]})'
+    return (got[0], *out[1:])
 
 
 def _with_locs(out, rgb, points, reading, hair_model, body, notes) -> tuple:

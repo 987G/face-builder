@@ -101,7 +101,8 @@ MATCHER_SOURCES = tuple(_PKG / n for n in ('match.py', 'shapefit.py', 'skin.py',
                                            'identity.py', 'styles.py', 'catalogue_match.py', 'lookcolour.py',
                                            'raster.py', 'lookalike.py', 'sheap.py', 'lookdetect.py',
                                            'hairdetect.py', 'hairwords.py', 'gamehead.py', 'preview.py', 'lz4p.py',
-                                           'tx12.py', 'ageskin.py', 'aging.py', 'eyecolour.py', 'headshape.py', 'locs.py'))
+                                           'tx12.py', 'ageskin.py', 'aging.py', 'eyecolour.py', 'headshape.py', 'locs.py',
+                                           'hanging.py'))
 MATCHER_DATA = tuple(_PKG / 'data' / n for n in ('face_reference.npz', 'editor_tables.json', 'skin_options.json',
                                                  'style_masks.npz', 'catalogue_styles.npz', 'catalogue_colours.npz',
                                                  'lookdetect.npz', 'hair_model.npz', 'hair_words.npz',
@@ -499,8 +500,8 @@ def match(picture, romfs: Path, out_root: Path, body: str = 'male', again: bool 
     try:
         rgb = landmarks.load_picture(io.BytesIO(data))
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
-        raise BadPicture('not a picture the tool can read (use a PNG or JPG)') from None
-    points, scores = landmarks.detect_with_scores(rgb)          # NoFace is a BadPicture
+        raise BadPicture(landmarks.unreadable(data)) from None
+    rgb, points, scores = landmarks.upright(rgb)                # NoFace is a BadPicture
     width = float(points[:, 0].max() - points[:, 0].min())
     if width < MIN_FACE_PX:
         raise BadPicture(f'the face is too small ({width:.0f} px wide, at least {MIN_FACE_PX}); use a bigger or '
@@ -608,6 +609,7 @@ def match(picture, romfs: Path, out_root: Path, body: str = 'male', again: bool 
                 'hair_words': _words_meta(looks.words),
                 'beard_words': (None if looks.beard_words is None else
                                 {k: round(float(v), 3) for k, v in looks.beard_words.items()}),
+                'other_faces': landmarks.others(rgb, points),
                 'notes': notes, 'seconds': round(time.time() - t0, 1)}
         if choice is not None:
             meta['lookalike'] = choice.meta()
