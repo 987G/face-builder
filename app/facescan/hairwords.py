@@ -531,6 +531,7 @@ class WordsReading:
     brim_p: float
     bangs: bool = None            # Task T6: hair over the forehead (the bangs detector, capless photos); None: not read
     bangs_p: float = None         # its P(bangs)
+    net: bool = False             # looknet read the amount, texture, colour and bangs from the picture itself
 
     def hair_class(self, bangs: bool) -> str:
         """hairdetect's style class: under a cap BRIM_CLASS for hair below the brim, else short; without one the

@@ -102,7 +102,7 @@ MATCHER_SOURCES = tuple(_PKG / n for n in ('match.py', 'shapefit.py', 'skin.py',
                                            'raster.py', 'lookalike.py', 'sheap.py', 'lookdetect.py',
                                            'hairdetect.py', 'hairwords.py', 'gamehead.py', 'preview.py', 'lz4p.py',
                                            'tx12.py', 'ageskin.py', 'aging.py', 'eyecolour.py', 'headshape.py', 'locs.py',
-                                           'hanging.py'))
+                                           'hanging.py', 'looknet.py'))
 MATCHER_DATA = tuple(_PKG / 'data' / n for n in ('face_reference.npz', 'editor_tables.json', 'skin_options.json',
                                                  'style_masks.npz', 'catalogue_styles.npz', 'catalogue_colours.npz',
                                                  'lookdetect.npz', 'hair_model.npz', 'hair_words.npz',
@@ -112,7 +112,7 @@ MATCHER_DATA = tuple(_PKG / 'data' / n for n in ('face_reference.npz', 'editor_t
                                                  'sface/face_recognition_sface_2021dec.onnx',
                                                  'antelopev2/glintr100.onnx', 'sheap/model_paper.pt',
                                                  'aging_model.npz', 'antelopev2/genderage.onnx',
-                                                 'eye_words.npz', 'headshape.npz', 'locs.npz'))
+                                                 'eye_words.npz', 'headshape.npz', 'locs.npz', 'looknet.npz'))
 
 
 class SetupError(OSError):
@@ -262,12 +262,14 @@ def _model_parts(romfs: Path):
     return _parts[key]
 
 
-def _preview(rgb, pos_ft, head):
+def _preview(rgb, pos_ft, head, look=None):
+    """The photo beside the head, front and side; look: render_look's (appearance, style tables, catalogue colours,
+    face-to-head table), else plain grey."""
     from PIL import Image
-    from .preview import render_shape
+    from .preview import render_look, render_shape
     photo = Image.fromarray(rgb)
     photo = photo.resize((max(1, round(photo.width * PREVIEW_H / photo.height)), PREVIEW_H), Image.LANCZOS)
-    shape = render_shape(pos_ft, head)
+    shape = render_shape(pos_ft, head) if look is None else render_look(pos_ft, head, *look)
     out = Image.new('RGB', (photo.width + shape.width, PREVIEW_H))
     out.paste(photo, (0, 0))
     out.paste(shape, (photo.width, 0))
@@ -361,7 +363,7 @@ def _other_pictures(pictures, datas, corr, head, hair_model, hair_words, main_id
     each, the face is the one most like the main picture's (main_id: its ArcFace features; same_person); a picture
     with no face reaching SAME_PERSON is left out."""
     from PIL import Image
-    from . import hairdetect, hairwords, identity, landmarks, lookcolour
+    from . import hairdetect, hairwords, identity, landmarks, lookcolour, looknet
     from .shapefit import MAX_YAW_DEG
     out, notes = [], []
     for i, (path, data) in enumerate(zip(pictures, datas)):
@@ -391,6 +393,7 @@ def _other_pictures(pictures, datas, corr, head, hair_model, hair_words, main_id
             continue
         r = hairdetect.read_hair(rgb, pts, hair_model)
         w = hairwords.read_words(rgb, pts, r, lookcolour.brow_colour(rgb, pts), hair_words, hair_model.crown_u)
+        w = looknet.words_of(rgb, pts, w)
         out.append(HairPicture(i, path.name, bool(w.capped), colour_photo(rgb), yaw, width, r, w, likeness[k]))
     return out, notes
 
@@ -463,7 +466,7 @@ def match(picture, romfs: Path, out_root: Path, body: str = 'male', again: bool 
         gallery = lookalike.load_gallery()                      # missing: a setup error before any work
         lookalike.usable_features(identity)                     # SFace missing: a setup error; ArcFace: SFace alone
 
-    from . import hairdetect, hairwords, lookcolour, lookdetect
+    from . import hairdetect, hairwords, lookcolour, lookdetect, looknet
     from .catalogue_match import load_catalogue
     from .styles import load_style_tables
     style_tables = load_style_tables()                          # missing: a setup error before any work
@@ -527,6 +530,7 @@ def match(picture, romfs: Path, out_root: Path, body: str = 'male', again: bool 
         r0 = hairdetect.read_hair(rgb, points, hair_model)
         w0 = hairwords.read_words(rgb, points, r0, lookcolour.brow_colour(rgb, points), hair_words,
                                   hair_model.crown_u)
+        w0 = looknet.words_of(rgb, points, w0)
         main = HairPicture(0, picture.name, bool(w0.capped), colour_photo(rgb), _turn(points, corr, head), width, r0,
                            w0)
         used = [main] + used
@@ -584,7 +588,8 @@ def match(picture, romfs: Path, out_root: Path, body: str = 'male', again: bool 
     tmp.mkdir()
     try:
         (tmp / VALUES).write_bytes(text.encode('ascii'))
-        _preview(rgb, head_for(model, app, body == 'female'), head).save(tmp / PREVIEW)
+        _preview(rgb, head_for(model, app, body == 'female'), head,
+                 (app, style_tables, colour_catalogue, corr)).save(tmp / PREVIEW)
         meta = {'key': key, 'picture': picture.name, 'body': body, 'matcher': fingerprint,
                 'allow_preset': allow_preset, 'shape': shape, 'exclude_self': exclude_self, 'identity': identity,
                 'head_shape': fit.head_shape,

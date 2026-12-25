@@ -44,9 +44,15 @@ class Tool:
                 'job': self.job, 'faces': self.recent()}
 
     def recent(self, n=12) -> list:
-        found = [p for p in self.faces.glob('*/face.json') if KEY.fullmatch(p.parent.name)]
-        found.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-        return [{'key': p.parent.name, 'name': json.loads(p.read_text(encoding='utf-8'))['name']} for p in found[:n]]
+        """The newest faces. One being saved right now, or damaged on disk, is left out: the window must go on."""
+        found = []
+        for p in self.faces.glob('*/face.json'):
+            try:
+                if KEY.fullmatch(p.parent.name):
+                    found.append((p.stat().st_mtime, p.parent.name, str(json.loads(p.read_text(encoding='utf-8'))['name'])))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        return [{'key': key, 'name': name} for _, key, name in sorted(found, reverse=True)[:n]]
 
     # ---- slow things
     def start(self, what, work) -> dict:

@@ -343,9 +343,10 @@ def _hair(rgb, points, view, tables, cat, body, brow_uv, notes, hair_model=None,
     hm = hairdetect.load_model() if hair_model is None else hair_model
     reading = hairdetect.read_hair(rgb, points, hm)
     if hair_words is not None:
-        from . import hairwords
+        from . import hairwords, looknet
         from .lookcolour import brow_colour
         words = hairwords.read_words(rgb, points, reading, brow_colour(rgb, points), hair_words, hm.crown_u)
+        words = looknet.words_of(rgb, points, words)
         out = _hanging(_hair_of_words(reading, words, tables, cat, body, brow_uv, notes, '', hm), rgb, points, tables,
                        body, notes)
         return _with_locs(out, rgb, points, reading, hm, body, notes)
@@ -395,10 +396,19 @@ def _hanging(out, rgb, points, tables, body, notes) -> tuple:
     beside the face or a fringe; its note then says so. Everything else stays."""
     from . import hanging
     _, _, capped, reading, words = out
-    if body != 'male' or capped or hanging.face_share(points, rgb.shape) < hanging.FACE_SHARE:
+    if body != 'male' or not words.net and (capped or hanging.face_share(points, rgb.shape) < hanging.FACE_SHARE):
         return out
-    bangs = bool(reading.bangs if words.bangs is None else words.bangs)
-    got = hanging.choose(reading.geometry, bangs, words.texture_p, words.hair_class(bangs))
+    bangs = bool(reading.bangs if words.bangs is None else words.bangs) and not capped
+    if words.net:
+        amount = words.amount
+        # an afro spreads instead of hanging: measured beside the face it is no short cut (never so on 2,400 labelled men
+        # whose tight curls the networks rightly called short)
+        if (amount == 'short' and words.texture == 'coily' and hanging.length(reading.geometry)
+                and hanging.face_share(points, rgb.shape) >= hanging.FACE_SHARE):
+            amount = 'medium'
+        got = hanging.choose_read(amount, words.texture, bangs, float(reading.geometry[9]), capped)
+    else:
+        got = hanging.choose(reading.geometry, bangs, words.texture_p, words.hair_class(bangs))
     if got is None or got[0] not in {r['index'] for r in tables.hair}:
         return out
     i = max(k for k, n in enumerate(notes) if n.startswith('hair:'))
@@ -474,9 +484,23 @@ def _detected(rgb, points, face, cat, calls, detectors):
     """calls as given, else lookdetect.detect with `detectors` (lookdetect.load_detectors() by default)."""
     if calls is not None:
         return calls
-    from . import lookdetect
+    from . import lookdetect, looknet
     dets = lookdetect.load_detectors() if detectors is None else detectors
-    return lookdetect.detect(rgb, points, face, cat, dets)
+    found = lookdetect.detect(rgb, points, face, cat, dets)
+    net, seen = looknet.reading(rgb, points)
+    return found if net is None else net.calls(found, seen)
+
+
+# The styles a detected kind of facial hair is drawn with, by eye on the catalogue's front renders
+# (evidence\catalogue\facial_hair\facial_hair_sheet.jpg). lookdetect.FH_FAMILY files every style somewhere, and the
+# best match of the photo's pixels was then often a jaw line without a moustache for a full beard (10, 98), a handlebar,
+# or a full long beard among the goatees (54). Left out: beards without a moustache, waxed and braided shapes, and
+# chin styles that run along the jaw.
+EVERYDAY = {'stubble': (40, 52, 73), 'moustache': (3, 4, 5, 6, 8, 22, 29, 30, 31, 68, 88, 89),
+            'chin': (1, 2, 9, 13, 15, 16, 21, 33, 35, 61, 62, 69, 75, 76, 77, 80, 81, 82, 84, 85, 86, 87, 105, 106),
+            'moustache_chin': (14, 17, 18, 19, 20, 23), 'short_beard': (24, 25, 26, 27, 28, 36, 41, 44, 51, 55),
+            'long_beard': (38, 39, 47, 53, 56, 57, 58, 60)}
+EVERYDAY_FAMILY = {style: family for family, styles in EVERYDAY.items() for style in styles}
 
 
 def _facial_hair(face, cat, calls, body, view, tables, brow_uv, notes) -> tuple:
@@ -491,7 +515,7 @@ def _facial_hair(face, cat, calls, body, view, tables, brow_uv, notes) -> tuple:
         notes.append(f"facial hair: clean shaven (p={calls.p('facial_hair'):.2f}): the detector sees none")
         return [], brow_uv
     length = 0 if family == 'stubble' else GAME_LENGTH[calls.length]
-    fc = catalogue_match.choose_in_family(face, cat, family, length)
+    fc = catalogue_match.choose_in_family(face, cat, family, length, EVERYDAY_FAMILY)
     layers = list(fc.value)
     said = ', '.join(f'{st} at {catalogue_match.LENGTH_NAMES[ln]}' for st, ln in layers)
     notes.append(f"facial hair: {calls.note('facial_hair').replace('_', ' ')}, length {calls.note('length')}: "
@@ -578,10 +602,12 @@ def _beard_words(rgb, points, face, cat, calls, body, hair_words):
     a male body, else None."""
     if hair_words is None or body != 'male' or calls.facial_hair == 'clean':
         return None
-    from . import hairdetect, hairwords
+    from . import hairdetect, hairwords, looknet
     from .lookcolour import brow_colour
     photo = hairwords.photo_vector(hairdetect.to_canvas(rgb, points), brow_colour(rgb, points))
-    return hairwords.read_beard(face, cat, photo, hair_words)
+    colours = hairwords.read_beard(face, cat, photo, hair_words)
+    net, seen = looknet.reading(rgb, points)
+    return colours if net is None else net.beard(colours, seen)
 
 
 def _with_words(fields: LookFields, words, beard_words) -> LookFields:

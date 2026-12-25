@@ -93,12 +93,11 @@ def deswizzle(data, width_bytes, height_rows, block_height_gobs):
 
 
 def default_block_height(height_blocks):
-    """The usual block height for a level of height_blocks rows of 4x4 blocks: up to 16 GOBs (NVN's default)."""
-    gobs = (height_blocks + 7) // 8
-    bh = 1
-    while bh < gobs and bh < 16:
-        bh *= 2
-    return bh
+    """GOBs per block of a picture this many texel blocks high, as the Tegra X1 driver picks them: by one and a half
+    times the height (look 9: rounding the height up instead shuffled the tiles of every picture of an in-between height,
+    a third of the game's beard masks)."""
+    tall = height_blocks + height_blocks // 2
+    return next((bh for bh in (16, 8, 4, 2) if tall >= 8 * bh), 1)
 
 
 BCN_BYTES = {1: 8, 3: 16, 4: 8, 5: 16, 7: 16}

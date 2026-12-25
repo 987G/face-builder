@@ -7,10 +7,10 @@ import webbrowser
 from pathlib import Path
 
 # Read by the math libraries when they load, so set before anything imports them. A face is thousands of tiny
-# calculations: spread over every core they mostly wait for each other (102 s and 896 s of processor time for a photo on
-# a busy 16-thread PC, against 17 s and 18 s with this).
+# calculations, and threads sharing one mostly wait for each other: on a busy 16-thread PC two photos took 87 s with one
+# thread and had not finished after 130 s with four (on a quiet one it makes no difference).
 for _name in ('FACESCAN_THREADS', 'OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS'):
-    os.environ.setdefault(_name, '4')
+    os.environ.setdefault(_name, '1')
 
 HOME = Path(__file__).resolve().parents[1] / 'my-faces'
 

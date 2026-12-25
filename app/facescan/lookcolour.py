@@ -200,7 +200,13 @@ UV_GRIDS = ('skin', 'hair', 'brow', 'beard')
 MAP_NAMES = ('skin', 'eye', 'brow', 'hair', 'beard')
 NATURAL_V0 = 16                  # hair / brow / beard palette rows 0..15 are dyed hue bands (styles.py natural_v0)
 MAX_SPREAD = 1.6                 # largest stretch ColourMap.fit(keep_spread=True) applies
-GENERIC_HEAD = 1.0               # the RTTS player's head is a generic one (skin.GENERIC_HEAD)
+GENERIC_HEAD = 0.25              # share of the generic heads' darker skin labels used (1 until look 9). Only 95 of them
+                                 # carry labels; the 1,178 players with a modelled head, whose neck has to meet a scanned
+                                 # face, are the better guide: a quarter brings the rendered L* of our tone nearest theirs
+                                 # (3.7 off; all of it 4.7, none 3.8), and light faces no longer come out tanned
+DARK_LIFT = (4.5, 30.0, 36.0)    # the map runs this many L* too dark on the darkest photos (the same players): all of it
+                                 # up to the first cheek L*, none from the second ...
+DARK_WARMTH = (0.45, 0.5)        # ... with this much a* and b* for each L*, as the palette warms: L* alone went greenish
 GENERIC_FADE = (40.0, 60.0)      # photo cheek L*: the generic heads' darker skin labels (6 L* under the sculpted heads')
                                  # count fully from the second on and not at all under the first. Nearly every generic
                                  # head the map was fitted on is light: the 3 dark ones are labelled as light as the
@@ -608,6 +614,12 @@ def generic_share(cheek_l: float) -> float:
     return GENERIC_HEAD * float(np.clip((cheek_l - GENERIC_FADE[0]) / (GENERIC_FADE[1] - GENERIC_FADE[0]), 0, 1))
 
 
+def dark_lift(cheek_l: float) -> float:
+    """L* added to the skin map's answer for a photo's cheek L* (DARK_LIFT)."""
+    lift, full, none = DARK_LIFT
+    return lift * float(np.clip((none - cheek_l) / (none - full), 0, 1))
+
+
 def pale_brow(render, light: float) -> tuple:
     """(render CIELAB, share): the brow map's answer moved toward PALE_BROW_L for brows `light` x as light as the
     cheeks (PALE_BROW); share 0 leaves it as it is."""
@@ -681,6 +693,7 @@ def pick(rgb, points, *, catalogue=AUTO, capped=None, look_model=AUTO, freckles=
 
     sk = skin.photo_skin(rgb, points)
     target = cat.maps['skin'](_lab(sk), generic_share(_lab(sk)[0]))[0] - cat.type_shift[COMPLEXION_TYPE]
+    target = target + dark_lift(_lab(sk)[0]) * np.array([1.0, *DARK_WARMTH])
     skin_u, skin_v = cat.nearest_uv('skin', target)
     complexion = tuple(COMPLEXION_AMOUNT if k == COMPLEXION_TYPE else 0 for k in range(4))
 

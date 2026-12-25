@@ -46,6 +46,19 @@ def texture(p) -> str:
     return 'straight' if p.get('straight', 0.0) >= STRAIGHT_MIN else 'wavy'
 
 
+def choose_read(amount: str, tex: str, bangs: bool, back: float, capped: bool) -> tuple:
+    """choose from looknet's words (hairwords' AMOUNT_WORDS and TEXTURE_WORDS): it sees the length in the picture, so
+    only how far below the ears the hair reaches is measured. Under a cap only long hair takes a style here."""
+    tex = 'curly' if tex == 'twists_or_dreads' else tex
+    if amount == 'long' and not (bangs and back < VERY_LONG):
+        return (LONGEST if back >= VERY_LONG else LONG)[tex], f'long {tex} hair' + (' below the cap' if capped else '')
+    if capped:
+        return None
+    if amount in ('medium', 'long'):
+        return (MEDIUM_FRINGE if bangs else MEDIUM)[tex], f"medium {tex} hair{' with a fringe' if bangs else ''}"
+    return (FRINGE[tex], f'a fringe on short {tex} hair') if bangs and amount == 'short' else None
+
+
 def choose(geometry, bangs: bool, texture_p, hair_class: str) -> tuple:
     """(style, why) for a man without a cap on a photo his face fills, or None: hair_class (hairwords' '<class>' or
     '<class>+bangs') keeps the style chosen from it."""

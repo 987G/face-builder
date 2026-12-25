@@ -34,7 +34,7 @@ PICTURE_SUFFIXES = ('.png', '.jpg', '.jpeg', '.webp')
 IGNORED = ('desktop.ini', 'thumbs.db')    # Windows' own files: never a picture, never logged
 POLL = 2.0                  # seconds between looks at faces\ when nothing is matching
 MATCH_TIMEOUT = 600         # seconds before a match process is given up (killed)
-MATCH_THREADS = 2           # threads per thread pool in a match process: it runs while the user plays (Task 10 saw
+MATCH_THREADS = 1           # threads per thread pool in a match process: it runs while the user plays (Task 10 saw
                             # up to 99 threads and 249 slow frames in the minute it matched); wall time may grow
 THREAD_VARS = ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS',
                'FACESCAN_THREADS')     # the last one: the mod's own networks (identity.thread_cap, OpenCV)
