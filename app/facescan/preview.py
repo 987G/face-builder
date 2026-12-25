@@ -80,10 +80,10 @@ IRIS = 0.20                      # the iris's radius, in eye openings' widths
 
 
 def _srgb(lab, light=LOOK_LIGHT, chroma=LOOK_CHROMA) -> np.ndarray:
-    """(3,) 0..255 of a catalogue render's CIELAB, brightened to daylight."""
-    L = min(float(lab[0]) * light, LOOK_TOP)
-    y = (L + 16) / 116
-    f = np.array([y + lab[1] * chroma / 500, y, y - lab[2] * chroma / 200])
+    """(..., 3) 0..255 of a catalogue render's CIELAB (..., 3), brightened to daylight."""
+    lab = np.asarray(lab, float)
+    y = (np.minimum(lab[..., 0] * light, LOOK_TOP) + 16) / 116
+    f = np.stack([y + lab[..., 1] * chroma / 500, y, y - lab[..., 2] * chroma / 200], -1)
     xyz = np.where(f ** 3 > 0.008856, f ** 3, (f - 16 / 116) / 7.787) * [0.9505, 1.0, 1.089]
     c = np.clip(xyz @ np.array([[3.2406, -0.9689, 0.0557], [-1.5372, 1.8758, -0.2040], [-0.4986, 0.0415, 1.0570]]), 0, 1)
     return 255 * np.where(c <= 0.0031308, 12.92 * c, 1.055 * c ** (1 / 2.4) - 0.055)
@@ -152,50 +152,83 @@ def _paint_eye(picture, lids, iris, side):
     picture[y0:y1, x0:x1] = np.clip(part * (1 - cover) + small, 0, 255)
 
 
+class View:
+    """A head shape seen from one angle, ready to be drawn in any look: turn 0 the front, 90 the subject's right side
+    (face to the picture's right), 180 the back. What does not change with the look (which triangle each pixel shows, the light) is
+    worked out once, so another look of the same head is quick. size: pixels of the picture; it is drawn FINE times
+    larger and averaged. close: None the whole head, or (times larger, how far below the eyes to look, in head heights)."""
+
+    def __init__(self, pos_ft, head, corr, turn: float = 0.0, size: int = HALF, close=None):
+        n = head.n_head01
+        self.head, self.size, self.turn = head, size, turn
+        self.p = p = np.asarray(pos_ft, np.float64)[:n]
+        a = np.radians(turn)
+        self.axes = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])   # rows: right, up, near
+        q = p @ self.axes.T
+        big = size * FINE
+        span = max(np.ptp(p[:, 0]), np.ptp(p[:, 1]), np.ptp(p[:, 2]))
+        self.scale = big * (1 - 2 * LOOK_MARGIN) / span
+        self.centre = (q[:, 0].min() + q[:, 0].max()) / 2, (q[:, 1].min() + q[:, 1].max()) / 2 + LOOK_UP * span
+        self.lids = np.einsum('nk,nkd->nd', corr.bary, p[head.tris[corr.tri]])
+        if close:
+            from .eyecolour import IRIS_EYES
+            eyes = self.lids[[i for _, lids in IRIS_EYES for i in lids]].mean(0) @ self.axes.T
+            self.scale *= close[0]
+            self.centre = eyes[0], eyes[1] - close[1] * span
+        x, y, z = self.project(p)
+        tid, bary, _ = raster(np.stack([x, y], 1), head.tris, big, big, z)
+        self.on = m = tid >= 0
+        t, b = head.tris[tid[m]], bary[m].astype(float)
+        light = np.array([0.2, 0.35, 1.0])
+        lit = _normals(p, head.tris, head.nrm[:n]) @ (light / np.linalg.norm(light) @ self.axes)
+        shade = AMBIENT + (1 - AMBIENT) * np.clip(np.einsum('nk,nk->n', b, lit[t]), 0, 1)
+        self.shade = (0.25 + 0.8 * shade[:, None]).astype(np.float32)
+        self.uv = np.einsum('nk,nkd->nd', b, head.uv[t])
+        self.depth = np.full((big, big), -np.inf)
+        self.depth[m] = np.einsum('nk,nk->n', b, z[t])
+
+    def project(self, q):
+        """Pixels right and down, and how near, of points in feet."""
+        x, y, z = (q @ self.axes.T).T
+        half = self.size * FINE / 2
+        return (x - self.centre[0]) * self.scale + half, (self.centre[1] - y) * self.scale + half, z
+
+    def draw(self, app, tables, cat, locks=()) -> np.ndarray:
+        """(size, size, 3) 0..255 of the head in the look of an Appearance; locks: grow()'s hair and beard."""
+        from . import strands
+        from .eyecolour import IRIS_EYES
+        big = self.size * FINE
+        out = np.empty((big, big, 3))
+        out[:] = BACKGROUND
+        out[self.on] = np.clip(_sample(look_texture(app, tables, cat), self.uv) * self.shade, 0, 255)
+        side = self.turn > 60                                    # the near eye only; from behind none
+        iris = _srgb(cat.eye_lab[min(app.eye_color, 15)])
+        for _, lids in (() if self.turn > 120 else IRIS_EYES[:1] if side else IRIS_EYES):
+            _paint_eye(out, np.stack(self.project(self.lids[list(lids)])[:2], 1), iris, side)
+        depth, light = self.depth, np.array([0.25, 0.8, 1.0])
+        light = light / np.linalg.norm(light) @ self.axes
+        colours = {'hair': ('hair', app.hair_color_u, app.hair_color_v),
+                   'beard': ('beard', app.facial_hair_color_u, app.facial_hair_color_v)}
+        for group, lines, width in locks:
+            tone = _srgb(cat.lab(*colours[group]), HAIR_LIGHT, HAIR_CHROMA)
+            depth = np.maximum(depth, strands.paint(out, depth, lines, self.project, tone, light, self.axes[2], width))
+        return out.reshape(self.size, FINE, self.size, FINE, 3).mean((1, 3))
+
+
+def grow(grown, pos_ft, head) -> list:
+    """[(group, strands.lines on this head, how thick to draw them)] of strands.grown()."""
+    from . import strands
+    p = np.asarray(pos_ft, np.float64)[:head.n_head01]
+    return [(group, strands.lines(s, p, head), 1 if np.median(s.length) < strands.THIN else 2) for group, s in grown]
+
+
 def render_look(pos_ft: np.ndarray, head, app, tables, cat, corr, grown=()) -> Image.Image:
     """render_shape's picture in the look of an Appearance: skin tone, brows, facial hair, the hairline and the eyes in
     their colours (corr: correspond.load(), where the eyelids sit on the head), and the hair and long beards themselves,
-    strand by strand (grown: strands.grown(); without it only the hairline). Drawn FINE times larger, then averaged."""
-    from . import strands
-    from .eyecolour import IRIS_EYES
-    n = head.n_head01
-    p = np.asarray(pos_ft, np.float64)[:n]
-    nrm = _normals(p, head.tris, head.nrm[:n])
-    tex, uv = look_texture(app, tables, cat), head.uv[:n]
-    iris = _srgb(cat.eye_lab[min(app.eye_color, 15)])
-    points = np.einsum('nk,nkd->nd', corr.bary, p[head.tris[corr.tri]])
-    tones = {'hair': ('hair', app.hair_color_u, app.hair_color_v),
-             'beard': ('beard', app.facial_hair_color_u, app.facial_hair_color_v)}
-    locks = [(_srgb(cat.lab(*tones[group]), HAIR_LIGHT, HAIR_CHROMA), strands.lines(s, p, head),
-              1 if np.median(s.length) < strands.THIN else 2) for group, s in grown]
-    size = HALF * FINE
-    span = max(np.ptp(p[:, 0]), np.ptp(p[:, 1]), np.ptp(p[:, 2]))
-    scale = size * (1 - 2 * LOOK_MARGIN) / span
-    out = []
-    for side in (False, True):
-        x, y, z, lit = _view(p, nrm, side)
-        cx, cy = (x.min() + x.max()) / 2, (y.min() + y.max()) / 2 + LOOK_UP * span
+    strand by strand (grown: strands.grown(); without it only the hairline)."""
+    locks = grow(grown, pos_ft, head)
+    return picture([View(pos_ft, head, corr, turn).draw(app, tables, cat, locks) for turn in (0, 90)])
 
-        def project(q):
-            a, d = (q[:, 2], -q[:, 0]) if side else (q[:, 0], q[:, 2])
-            return (a - cx) * scale + size / 2, (cy - q[:, 1]) * scale + size / 2, d
-        xy = np.stack(project(p)[:2], 1)
-        tid, bary, _ = raster(xy, head.tris, size, size, z)
-        m = tid >= 0
-        t, b = head.tris[tid[m]], bary[m].astype(float)
-        shade = AMBIENT + (1 - AMBIENT) * np.clip(np.einsum('nk,nk->n', b, lit[t]), 0, 1)
-        half = np.empty((size, size, 3))
-        half[:] = BACKGROUND
-        half[m] = np.clip(_sample(tex, np.einsum('nk,nkd->nd', b, uv[t])) * (0.25 + 0.8 * shade[:, None]), 0, 255)
-        for _, lids in (IRIS_EYES[:1] if side else IRIS_EYES):
-            _paint_eye(half, np.stack(project(points[list(lids)])[:2], 1), iris, side)
-        if locks:
-            depth = np.full((size, size), -np.inf)
-            depth[m] = np.einsum('nk,nk->n', b, z[t])
-            light, view = (np.array(v, float) for v in (((-1.0, 0.8, 0.3), (-1.0, 0.0, 0.0)) if side else
-                                                        ((0.25, 0.8, 1.0), (0.0, 0.0, 1.0))))
-            for tone, lines, width in locks:
-                near = strands.paint(half, depth, lines, project, tone, light / np.linalg.norm(light), view, width)
-                depth = np.maximum(depth, near)
-        out.append(half.reshape(HALF, FINE, HALF, FINE, 3).mean((1, 3)))
-    return Image.fromarray(np.clip(np.hstack(out), 0, 255).astype(np.uint8), 'RGB')
+
+def picture(parts) -> Image.Image:
+    return Image.fromarray(np.clip(np.hstack(parts), 0, 255).astype(np.uint8), 'RGB')

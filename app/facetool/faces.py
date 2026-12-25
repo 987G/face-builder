@@ -59,9 +59,9 @@ def tips(meta: dict) -> list:
     if abs(meta.get('yaw_deg', 0)) > 10:
         out.append('The face is turned to one side. A photo looking straight at the camera gives a closer head.')
     if (meta.get('hair') or {}).get('capped') or (meta.get('look') or {}).get('cap'):
-        out.append('A cap hides most of the hair, so the hairstyle is a guess.')
+        out.append('A cap hides most of the hair, so the hairstyle is a guess. You can pick another one below.')
     if any('locs, braids or twists beside the face' in n for n in meta.get('notes', ())):
         out.append('This looks like locs or braids, so the hairstyle is one of the game\'s dreads.')
     if any('not checked' in n for n in meta.get('notes', ())):
-        out.append('This might be locs or braids. The tool can\'t tell, so pick the hairstyle yourself.')
+        out.append('This might be locs or braids. The tool can\'t tell, so check the hairstyle below.')
     return out

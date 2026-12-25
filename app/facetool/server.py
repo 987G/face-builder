@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import game
+from . import game, look
 
 PAGE = Path(__file__).with_name('page.html')
 MAX_PHOTO = 40 * 1024 * 1024
@@ -25,6 +25,7 @@ class Tool:
     def __init__(self, home, parts, matcher, log=print):
         self.home, self.parts, self.matcher, self.log = Path(home), parts, matcher, log
         self.faces = self.home / 'faces'
+        self.studio = look.Studio(self.faces)
         self.config = game.Config(self.home / 'config.json')
         self.job, self.lock = None, threading.Lock()
 
@@ -43,7 +44,7 @@ class Tool:
         return {'game': str(folder) if folder else None, 'ready': bool(romfs and self.parts.ready(romfs)),
                 'job': self.job, 'faces': self.recent()}
 
-    def recent(self, n=12) -> list:
+    def recent(self, n=60) -> list:
         """The newest faces. One being saved right now, or damaged on disk, is left out: the window must go on."""
         found = []
         for p in self.faces.glob('*/face.json'):
@@ -52,7 +53,7 @@ class Tool:
                     found.append((p.stat().st_mtime, p.parent.name, str(json.loads(p.read_text(encoding='utf-8'))['name'])))
             except (OSError, ValueError, KeyError, TypeError):
                 continue
-        return [{'key': key, 'name': name} for _, key, name in sorted(found, reverse=True)[:n]]
+        return [{'key': key, 'name': name, 'at': int(at * 1000)} for at, key, name in sorted(found, reverse=True)[:n]]
 
     # ---- slow things
     def start(self, what, work) -> dict:
@@ -90,6 +91,30 @@ class Tool:
     def photo(self, name, data):
         romfs = game.find_romfs(self.folder() or '')
         return self.start('photo', lambda say: self.matcher(data, name, romfs, self.faces, say))
+
+    # ---- changing a face
+    def romfs(self) -> Path:
+        return game.find_romfs(self.folder() or '')
+
+    def change(self, key, what) -> dict:
+        self.file(key, 'values.txt')
+        if not isinstance(what, dict):
+            raise game.GameError("That choice doesn't exist.")
+        now = self.studio.change(key, self.romfs(), what)
+        return {'look': now, 'face': json.loads(self.file(key, 'face.json').read_text(encoding='utf-8'))}
+
+    def rename(self, key, name) -> dict:
+        name = ' '.join(str(name).split())[:80]
+        if not name:
+            raise game.GameError('Give the face a name first.')
+        self.file(key, 'face.json')
+        self.studio.rename(key, name)
+        return self.state()
+
+    def remove(self, key) -> dict:
+        self.file(key, 'face.json')
+        self.studio.remove(key)
+        return self.state()
 
     # ---- careers
     def careers(self) -> dict:
@@ -208,6 +233,19 @@ def make_server(tool: Tool, choose_folder=None, port=0):
                         return self.send(tool.file(parts[1], 'face.json').read_bytes())
                     p = tool.file(parts[1], parts[2])
                     return self.send(p.read_bytes(), TYPES.get(p.suffix, 'application/octet-stream'))
+                if parts == ['options']:
+                    return self.send(tool.studio.options(tool.romfs()))
+                if len(parts) == 2 and parts[0] == 'palette':
+                    return self.send(tool.studio.palette(tool.romfs(), parts[1]), 'image/png')
+                if len(parts) == 2 and parts[0] == 'look':
+                    tool.file(parts[1], 'values.txt')
+                    return self.send(tool.studio.now(parts[1]))
+                if len(parts) == 3 and parts[0] == 'view' and parts[2].isdecimal():
+                    tool.file(parts[1], 'values.txt')
+                    return self.send(tool.studio.view(parts[1], tool.romfs(), int(parts[2])), 'image/png')
+                if len(parts) == 4 and parts[0] == 'tile' and parts[3].isdecimal():
+                    tool.file(parts[1], 'values.txt')
+                    return self.send(tool.studio.tile(parts[1], tool.romfs(), parts[2], int(parts[3])), 'image/png')
                 self.send({'error': 'No such page.'}, code=404)
             self.handle_with(act)
 
@@ -233,6 +271,12 @@ def make_server(tool: Tool, choose_folder=None, port=0):
                     return self.send(tool.prepare())
                 if url.path == '/write':
                     return self.send(tool.write(args['key'], args['career']))
+                if url.path == '/change':
+                    return self.send(tool.change(args['key'], args.get('set')))
+                if url.path == '/rename':
+                    return self.send(tool.rename(args['key'], args['name']))
+                if url.path == '/remove':
+                    return self.send(tool.remove(args['key']))
                 if url.path == '/undo':
                     return self.send(tool.undo(args['career']))
                 self.send({'error': 'No such page.'}, code=404)

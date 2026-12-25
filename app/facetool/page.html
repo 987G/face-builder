@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Face Builder</title>
 <style>
-:root{--bg:#16181c;--panel:#1f2227;--line:#33373e;--text:#e9e7e2;--dim:#a3a7ae;--go:#d8a12f;--bad:#e2725b}
+:root{color-scheme:dark;--bg:#16181c;--panel:#1f2227;--line:#33373e;--text:#e9e7e2;--dim:#a3a7ae;--go:#d8a12f;--bad:#e2725b}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 "Segoe UI",system-ui,sans-serif}
 header{display:flex;gap:16px;align-items:center;padding:14px 24px;border-bottom:1px solid var(--line)}
@@ -12,7 +12,7 @@ button{font:inherit;color:var(--text);background:#2b2f36;border:1px solid var(--
 button:hover{background:#353a42} button.go{background:var(--go);border-color:var(--go);color:#1a1407;font-weight:600}
 button:disabled{opacity:.5;cursor:default} button:focus-visible,summary:focus-visible,select:focus-visible{outline:2px solid var(--go);outline-offset:2px}
 .drop{display:block;width:100%;border:2px dashed var(--line);border-radius:8px;padding:44px 20px;text-align:center;background:var(--panel)}
-.drop.over{border-color:var(--go)} .dim{color:var(--dim)} .bad{color:var(--bad)}
+.drop.small{padding:12px 20px} .drop.over{border-color:var(--go)} .dim{color:var(--dim)} .bad{color:var(--bad)}
 .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:16px 0}
 .views{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:20px 0}
 figure{margin:0;background:var(--panel);border-radius:6px;overflow:hidden} figure img{display:block;width:100%;height:320px;object-fit:contain}
@@ -21,7 +21,13 @@ figcaption{padding:6px 10px;color:var(--dim);font-size:14px}
 h2{font-size:15px;margin:0 0 6px;padding-bottom:4px;border-bottom:1px solid var(--line)} h3{font-size:22px;margin:24px 0 0}
 dl{display:grid;grid-template-columns:1fr auto;margin:0;gap:2px 12px} dt{color:var(--dim)} dd{margin:0;font-variant-numeric:tabular-nums}
 select{font:inherit;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px}
-.recent{display:flex;flex-wrap:wrap;gap:8px} [hidden]{display:none!important}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px} .tabs button[aria-pressed=true]{border-color:var(--go);color:var(--go)} .tabs .end{margin-left:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;max-height:440px;overflow:auto;padding:4px;border:1px solid var(--line);border-radius:6px}
+.grid button{padding:0 0 6px;overflow:hidden;font-size:13px;line-height:1.25;background:#262a32} .grid img{display:block;width:100%;aspect-ratio:1;background:#262a32} .grid button[aria-pressed=true]{outline:2px solid var(--go);outline-offset:-1px;color:var(--go)}
+.colors{display:flex;flex-wrap:wrap;gap:20px} .field{width:200px} .field h2{border:0;padding:0} .pal{position:relative;height:150px;border-radius:6px;cursor:crosshair;background-size:100% 100%;touch-action:none} .pal:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+.pal i{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #000;pointer-events:none} .views.stay{position:sticky;top:0;z-index:2;background:var(--bg);margin:0;padding:12px 0} @media(max-height:1000px){.views.stay figure img{height:240px}.grid{max-height:360px}} @media(max-width:700px){.views.stay{position:static}}
+.views.busy img:not(#photo){opacity:.45}
+.recent{display:flex;flex-wrap:wrap;gap:8px} .recent button{width:112px;padding:0 0 6px;overflow:hidden;font-size:13px;text-overflow:ellipsis;white-space:nowrap} .recent img{display:block;width:110px;height:110px;margin-bottom:4px;background:#262a32} figcaption button{font-size:13px;padding:1px 8px;margin-left:6px} figcaption button[aria-pressed=true]{border-color:var(--go);color:var(--go)} [hidden]{display:none!important}
 @media(max-width:700px){.views{grid-template-columns:1fr}figure img{height:auto}}
 </style></head><body>
 <header><h1>Face Builder</h1><span class="where" id="where"></span><button id="change" hidden>Change game folder</button></header>
@@ -37,17 +43,26 @@ select{font:inherit;background:var(--panel);color:var(--text);border:1px solid v
   <button class="go" id="prepare">Start</button>
  </div>
  <div id="work" hidden>
-  <button class="drop" id="drop"><strong>Drop a photo here</strong>, or click to pick one<br><span class="dim">One man, looking straight at the camera, in even light. The photo stays on this PC.</span></button>
-  <input type="file" id="file" accept="image/*,.heic,.heif" hidden>
+  <button class="drop" id="drop"><strong>Drop a photo here</strong>, or click to pick one or more<br><span class="dim">One man, looking straight at the camera, in even light. The photo stays on this PC.</span></button>
+  <input type="file" id="file" accept="image/*,.heic,.heif" multiple hidden>
  </div>
  <p id="status" role="status"></p>
  <div id="face" hidden>
-  <h3 id="name"></h3>
-  <div class="views"><figure><img id="photo" alt="Your photo"><figcaption>Photo</figcaption></figure>
+  <div class="row"><h3 id="name" style="margin:0"></h3><button id="rename">Rename</button><button id="remove">Delete this face</button></div>
+  <div>
+  <div class="views stay" id="views"><figure><img id="photo" alt="Your photo"><figcaption>Photo</figcaption></figure>
    <figure><img id="front" alt="The head from the front"><figcaption>Head, front</figcaption></figure>
-   <figure><img id="side" alt="The head from the side"><figcaption>Head, side</figcaption></figure></div>
+   <figure><img id="side" alt="The head from another angle"><figcaption id="turns">Head <button data-turn="90">Side</button><button data-turn="35">Angle</button><button data-turn="180">Back</button></figcaption></figure></div>
   <p class="dim">The heads show the face shape, skin tone, eyes, brows, beard and hair, drawn from your game's own files. The lighting in the game is different.</p>
   <ul id="tips"></ul>
+  <div id="edit" hidden><h2>Change the look</h2>
+   <div class="tabs" id="tabs"><button data-tab="hair">Hairstyle</button><button data-tab="beard">Beard</button><button data-tab="brow">Eyebrows</button><button data-tab="colors">Colors</button>
+    <span id="lengths" hidden><label for="length">Beard length</label> <select id="length"></select></span>
+    <button class="end" id="reset" hidden>Back to the photo's look</button></div>
+   <div class="grid" id="grid" hidden></div>
+   <div class="colors" id="colors" hidden></div>
+   <p id="edited" role="status"></p></div>
+  </div>
   <div class="row"><label for="career">Career</label><select id="career"></select>
    <button class="go" id="write">Write to this career</button><button id="undo" hidden>Put the old face back</button><button id="saves">Pick another save folder</button>
    <button id="copy">Copy the settings as text</button></div>
@@ -58,35 +73,73 @@ select{font:inherit;background:var(--panel);color:var(--text);border:1px solid v
  <div id="older" hidden><h2>Earlier faces</h2><div class="recent" id="recent"></div></div>
 </main>
 <script>
-const secret=new URLSearchParams(location.search).get('s'),$=i=>document.getElementById(i);let key=null,shown=null,last='';
+const secret=new URLSearchParams(location.search).get('s'),$=i=>document.getElementById(i);let key=null,last='',look=null,opts=null,tab=null,want=null,busy=false,version=0,turn=90,waiting=[],doing='',missed=[];
 async function ask(path,body,raw){const o={headers:{'X-Secret':secret}};if(body!==undefined){o.method='POST';o.body=raw?body:JSON.stringify(body)}
  let r;try{r=await fetch(path,o)}catch{throw Error('The tool has been closed. Start it again.')}
  const d=await r.json();if(!r.ok)throw Error(d.error);return d}
 function say(t,bad){$('status').textContent=t;$('status').className=bad?'bad':'dim'}
+const side=k=>$('side').src=turn===90?src(k,'side.png')+'&v='+Date.now():`/view/${k}/${turn}?s=${encodeURIComponent(secret)}&v=${Date.now()}`;
 const src=(k,f)=>`/face/${k}/${f}?s=${encodeURIComponent(secret)}`;
 function draw(s){$('where').textContent=s.game||'';$('change').hidden=!s.game;$('setup').hidden=!!s.game;$('prep').hidden=!s.game||s.ready;$('work').hidden=!s.ready;
  const j=s.job,busy=j&&j.state==='working';$('drop').disabled=$('prepare').disabled=!!busy;
  if(busy)say(j.note.replace(/\.$/,'')+'…');else if(j&&j.state==='failed')say(j.note,true);else if(j&&JSON.stringify(j)!==last)say(j.what==='photo'?'':'Ready. Drop a photo in.');
  if(j&&j.state==='done'&&j.key&&JSON.stringify(j)!==last)open_(j.key);last=JSON.stringify(j);
- $('older').hidden=!s.faces.length;$('recent').replaceChildren(...s.faces.map(f=>{const b=document.createElement('button');b.textContent=f.name;b.onclick=()=>open_(f.key);return b}));
+ $('older').hidden=!s.faces.length;$('recent').replaceChildren(...s.faces.map(f=>{const b=document.createElement('button'),i=document.createElement('img');i.alt='';i.loading='lazy';i.src=src(f.key,'front.png')+'&v='+(f.at||0);b.title=f.name;b.append(i,f.name);b.onclick=()=>{open_(f.key);scrollTo(0,0)};return b}));
  return busy}
-async function tick(){try{if(draw(await ask('/state')))setTimeout(tick,900)}catch(e){say(e.message,true)}}
+async function tick(){try{const s=await ask('/state');if(draw(s))return setTimeout(tick,900);
+  if(doing&&s.job&&s.job.what==='photo'){if(s.job.state==='failed')missed.push(doing+': '+s.job.note);doing=''}
+  if(waiting.length)send([]);else if(missed.length){say(missed.join(' '),true);missed=[]}}catch(e){say(e.message,true)}}
 async function run(f){try{await f();tick()}catch(e){say(e.message,true)}}
-async function open_(k){try{const f=await ask(`/face/${k}/face.json`);key=k;$('face').hidden=false;$('name').textContent=f.name;$('wrote').textContent='';$('hand').textContent=f.by_hand||'';
- for(const [i,n] of [['photo','photo.jpg'],['front','front.png'],['side','side.png']])$(i).src=src(k,n);
- $('tips').replaceChildren(...f.tips.map(t=>{const l=document.createElement('li');l.textContent=t;return l}));
- $('pages').replaceChildren(...f.pages.map(p=>{const s=document.createElement('section'),h=document.createElement('h2'),d=document.createElement('dl');h.textContent=p.page;
-  for(const [n,v] of p.rows){const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=n;b.textContent=v;d.append(a,b)}s.append(h,d);return s}));
- list(await ask('/careers'))}catch(e){say(e.message,true)}}
+async function open_(k){try{const f=await ask(`/face/${k}/face.json`);key=k;$('face').hidden=false;$('drop').classList.add('small');$('name').textContent=f.name;$('wrote').textContent='';$('hand').textContent=f.by_hand||'';
+ for(const [i,n] of [['photo','photo.jpg'],['front','front.png']])$(i).src=src(k,n)+'&v='+Date.now();side(k);
+ $('tips').replaceChildren(...f.tips.map(t=>{const l=document.createElement('li');l.textContent=t;return l}));$('edited').textContent='';
+ rows(f);list(await ask('/careers'));await editor(k)}catch(e){say(e.message,true)}}
+function rows(f){$('pages').replaceChildren(...f.pages.map(p=>{const s=document.createElement('section'),h=document.createElement('h2'),d=document.createElement('dl');h.textContent=p.page;
+  for(const [n,v] of p.rows){const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=n;b.textContent=v;d.append(a,b)}s.append(h,d);return s}))}
+const make=(tag,props,...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+async function editor(k){opts=opts||await ask('/options');const l=await ask('/look/'+k);if(k!==key)return;look=l;want=null;$('edit').hidden=false;version++;pick(tab||'hair')}
+function pick(t){tab=t;for(const b of $('tabs').querySelectorAll('[data-tab]'))b.setAttribute('aria-pressed',b.dataset.tab===t);
+ $('grid').hidden=t==='colors';$('colors').hidden=t!=='colors';if(t==='colors')colors();else tiles();marks()}
+// the small pictures are drawn one at a time, only those in sight
+let queue=[],drawing=false;
+const seen=new IntersectionObserver(es=>{for(const e of es){const i=e.target;if(e.isIntersecting&&i.dataset.url){if(!queue.includes(i))queue.push(i)}else queue=queue.filter(q=>q!==i)}next()},{root:$('grid'),rootMargin:'120px'});
+function next(){if(drawing||busy)return;const i=queue.shift();if(!i)return;if(!i.isConnected||!i.dataset.url)return next();drawing=true;const u=i.dataset.url;delete i.dataset.url;i.onload=i.onerror=()=>{drawing=false;next()};i.src=u}
+function tiles(){queue=[];seen.disconnect();$('grid').replaceChildren(...opts[tab].map(([v,n])=>{const i=make('img',{alt:''});i.dataset.url=`/tile/${key}/${tab}/${v}?v=${version}&s=${encodeURIComponent(secret)}`;
+  const b=make('button',{title:n},i,n);b.dataset.v=v;b.onclick=()=>change({[tab]:v});seen.observe(i);return b}));const on=$('grid').querySelector(`[data-v="${look[tab]}"]`);$('grid').scrollTop=0;if(on)$('grid').scrollTop=on.offsetTop-$('grid').offsetTop-160}
+const fields=[['hair_color','Hair color'],['beard_color','Beard color'],['brow_color','Eyebrow color'],['skin','Skin tone']];
+function colors(){$('colors').replaceChildren(...fields.map(([n,title])=>{const p=make('div',{className:'pal',tabIndex:0},make('i',{}));p.dataset.field=n;p.setAttribute('role','application');p.setAttribute('aria-label',title+': click a color, or use the arrow keys');
+   p.style.backgroundImage=`url("/palette/${n}?s=${encodeURIComponent(secret)}")`;
+   const at=e=>{const r=p.getBoundingClientRect(),c=(x,w)=>Math.max(0,Math.min(255,Math.round(x/w*255)));return[c(e.clientX-r.left,r.width),c(e.clientY-r.top,r.height)]};
+   p.onpointerdown=e=>{p.setPointerCapture(e.pointerId);look[n]=at(e);marks()};p.onpointermove=e=>{if(p.hasPointerCapture(e.pointerId)){look[n]=at(e);marks()}};p.onpointerup=()=>change({[n]:look[n]});
+   p.onkeydown=e=>{const m={ArrowLeft:[-4,0],ArrowRight:[4,0],ArrowUp:[0,-4],ArrowDown:[0,4]}[e.key];if(!m)return;e.preventDefault();const c=x=>Math.max(0,Math.min(255,x));look[n]=[c(look[n][0]+m[0]),c(look[n][1]+m[1])];marks();change({[n]:look[n]})};
+   const f=make('div',{className:'field'},make('h2',{textContent:title}),p);
+   if(n==='hair_color')f.append(make('p',{style:'margin:8px 0 0'},make('button',{textContent:'Use for beard and brows too',onclick:()=>change({beard_color:look.hair_color,brow_color:look.hair_color})})));return f}),
+  make('div',{className:'field'},make('h2',{textContent:'Eye color'}),make('select',{id:'eye',ariaLabel:'Eye color',onchange:e=>change({eye:+e.target.value})},...opts.eye.map(([v,t])=>make('option',{value:v,textContent:t})))))}
+function marks(){if(!look)return;$('reset').hidden=!look.changed;for(const b of $('grid').children)b.setAttribute('aria-pressed',+b.dataset.v===look[tab]);
+ for(const p of $('colors').querySelectorAll('.pal')){const[u,v]=look[p.dataset.field],i=p.firstChild;i.style.left=u/2.55+'%';i.style.top=v/2.55+'%'}
+ const e=$('eye');if(e)e.value=look.eye;$('lengths').hidden=tab!=='beard'||opts.one_length.includes(look.beard);
+ $('length').replaceChildren(...opts.length.map((t,v)=>make('option',{value:v,textContent:t})));$('length').value=Math.min(look.length,2)}
+// clicks made while a picture is being drawn are gathered and sent together
+async function change(set,reset){want=reset?{}:{...(want||{}),...set};if(!reset){Object.assign(look,set);if('beard'in set)look.layers=set.beard?1:0}marks();if(busy)return;busy=true;$('views').classList.add('busy');$('write').disabled=true;const k=key;
+ try{while(want&&k===key){const w=want;want=null;const r=await ask('/change',{key:k,set:w});if(k!==key)break;if(!want){const was=JSON.stringify({...r.look,[tab]:0});look=r.look;rows(r.face);
+    $('front').src=src(k,'front.png')+'&v='+Date.now();side(k);if(was!==change.was||!Object.keys(w).length){change.was=was;version++;if(tab!=='colors'&&!(Object.keys(w).length===1&&tab in w)){const y=$('grid').scrollTop;tiles();$('grid').scrollTop=y}}marks()}}
+  $('edited').textContent='';$('wrote').textContent=''}
+ catch(e){$('edited').className='bad';$('edited').textContent=e.message;want=null;try{look=await ask('/look/'+k);marks()}catch{}}
+ busy=false;$('views').classList.remove('busy');$('write').disabled=!$('career').value;next();try{draw(await ask('/state'))}catch{}}
+for(const b of $('tabs').querySelectorAll('[data-tab]'))b.onclick=()=>pick(b.dataset.tab);
+const turned=()=>{for(const b of $('turns').children)b.setAttribute('aria-pressed',+b.dataset.turn===turn)};for(const b of $('turns').children)b.onclick=()=>{turn=+b.dataset.turn;turned();side(key)};turned();
+$('length').onchange=e=>change({length:+e.target.value});$('reset').onclick=()=>change(null,true);
+$('rename').onclick=async()=>{const n=prompt('Name for this face',$('name').textContent);if(!n)return;try{draw(await ask('/rename',{key,name:n}));$('name').textContent=n.trim().replace(/\s+/g,' ')}catch(e){say(e.message,true)}};
+$('remove').onclick=async()=>{if(!confirm('Delete this face and its photo from the tool? Careers you wrote it to keep it.'))return;try{const s=await ask('/remove',{key});key=null;queue=[];seen.disconnect();$('grid').replaceChildren();$('face').hidden=true;$('drop').classList.remove('small');draw(s)}catch(e){say(e.message,true)}};
 function list(c){$('career').replaceChildren(...c.careers.map(x=>{const o=document.createElement('option');o.value=x.id;o.dataset.old=x.old_face?1:'';o.textContent=x.name+', saved '+x.saved;return o}));old();
  $('write').disabled=!c.careers.length;if(!c.careers.length){const o=document.createElement('option');o.textContent='No Road to the Show career found';$('career').append(o)}}
 $('pick').onclick=$('change').onclick=()=>run(()=>ask('/choose',{title:'Pick the MLB The Show 26 folder'}));
 $('prepare').onclick=()=>run(()=>ask('/prepare',{}));
 $('saves').onclick=async()=>{try{list(await ask('/choose',{what:'profile',title:"Pick the game's profile folder"}))}catch(e){$('wrote').textContent=e.message;$('wrote').className='bad'}};
-const send=f=>f&&run(()=>ask('/photo?name='+encodeURIComponent(f.name),f,true));
-$('drop').onclick=()=>$('file').click();$('file').onchange=e=>{send(e.target.files[0]);e.target.value=''};
+function send(files){waiting.push(...files);const f=waiting.shift();if(f)run(async()=>{doing=f.name;try{await ask('/photo?name='+encodeURIComponent(f.name),f,true)}catch(e){waiting=[];throw e}})}
+$('drop').onclick=()=>$('file').click();$('file').onchange=e=>{send([...e.target.files]);e.target.value=''};
 addEventListener('dragover',e=>{e.preventDefault();$('drop').classList.add('over')});addEventListener('dragleave',()=>$('drop').classList.remove('over'));
-addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');if(!$('work').hidden)send(e.dataTransfer.files[0])});
+addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');if(!$('work').hidden)$('drop').disabled?waiting.push(...e.dataTransfer.files):send([...e.dataTransfer.files])});
 $('write').onclick=()=>career('/write',{key},'Done. The face is there the next time you load this career. A copy of the old save is in ');
 function old(){const o=$('career').selectedOptions[0];$('undo').hidden=!(o&&o.dataset.old)}
 $('career').onchange=old;
